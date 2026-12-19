@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 monte_carlo_degree_one.py
-Written by Tyler Sutterley (08/2026)
+Written by Tyler Sutterley (12/2026)
 
 Calculates degree 1 errors using GRACE coefficients of degree 2 and greater,
     and modeled ocean bottom pressure variations in a Monte Carlo scheme
@@ -50,6 +50,10 @@ COMMAND LINE OPTIONS:
     -R X, --radius X: Gaussian smoothing radius (km)
     -d, --destripe: use decorrelation filter (destriping filter)
     --runs X: number of runs in Monte Carlo simulation
+    --distribution X: Distribution of the uncertainties for the perturbations
+        normal: uncertainties are one standard deviation
+        uniform: uncertainties are half-widths of a uniform distribution
+    --seed X: Seed for the random number generator
     -n X, --love X: Treatment of the Love Love numbers
         0: Han and Wahr (1995) values from PREM
         1: Gegout (2005) values from PREM
@@ -97,7 +101,6 @@ COMMAND LINE OPTIONS:
     --fingerprint: Redistribute land-water flux using sea level fingerprints
     -e X, --expansion X: Spherical harmonic expansion for sea level fingerprints
     --mask X: Land-sea mask for calculating ocean mass and land water flux
-    -p, --plot: Create output plots for components and iterations
     --log: Output log of files created for each job
     -V, --verbose: Verbose output of processing run
     -M X, --mode X: Permissions mode of the files created
@@ -114,9 +117,6 @@ PYTHON DEPENDENCIES:
         https://unidata.github.io/netcdf4-python/netCDF4/index.html
     h5py: Pythonic interface to the HDF5 binary data format.
         http://www.h5py.org/
-    matplotlib: Python 2D plotting library
-        http://matplotlib.org/
-        https://github.com/matplotlib/matplotlib
     future: Compatibility layer between Python 2 and Python 3
         http://python-future.org/
 
@@ -157,6 +157,9 @@ REFERENCES:
         https://doi.org/10.1029/2005GL025305
 
 UPDATE HISTORY:
+    Updated 12/2026: use np.einsum to calculate I-matrix and degree 1 legendre
+        moved solve functions from degree one scripts to math module
+        add options for the distribution of perturbations and random seed
     Updated 08/2026: use default file logger for valid and failed program runs
         moved seasonal land water degree-1 model to geocenter class
     Updated 07/2026: use np.einsum for spherical harmonic summations
@@ -226,14 +229,9 @@ import argparse
 import traceback
 import collections
 import numpy as np
-import scipy.linalg
 import gravity_toolkit as gravtk
 
 # attempt imports
-plt = gravtk.utilities.import_dependency('matplotlib.pyplot')
-cm = gravtk.utilities.import_dependency('matplotlib.cm')
-offsetbox = gravtk.utilities.import_dependency('matplotlib.offsetbox')
-ticker = gravtk.utilities.import_dependency('matplotlib.ticker')
 netCDF4 = gravtk.utilities.import_dependency('netCDF4')
 
 
@@ -262,6 +260,8 @@ def monte_carlo_degree_one(
     MMAX=None,
     DESTRIPE=False,
     RUNS=0,
+    DISTRIBUTION='normal',
+    SEED=None,
     LOVE_NUMBERS=0,
     LOVE_K1=None,
     GIA=None,
@@ -285,7 +285,6 @@ def monte_carlo_degree_one(
     FINGERPRINT=False,
     EXPANSION=None,
     LANDMASK=None,
-    PLOT=False,
     MODE=0o775,
 ):
     # GRACE/GRACE-FO dataset
@@ -302,6 +301,9 @@ def monte_carlo_degree_one(
     MISSION = 'GRACE/GRACE-FO'
     attributes['title'] = f'{MISSION} Geocenter Coefficients'
     attributes['solver'] = SOLVER
+    attributes['distribution'] = DISTRIBUTION
+    if SEED is not None:
+        attributes['random_seed'] = SEED
 
     # delta coefficients flag for monte carlo run
     delta_str = '_monte_carlo'
@@ -392,7 +394,7 @@ def monte_carlo_degree_one(
     dphi = np.radians(dlon)
     dth = np.radians(dlat)
     # longitude and colatitude in radians
-    phi = np.radians(landsea.lon[np.newaxis, :])
+    phi = np.radians(np.squeeze(landsea.lon))
     th = np.radians(90.0 - np.squeeze(landsea.lat))
     # create land function
     land_function = np.zeros((nlon, nlat), dtype=np.float64)
@@ -404,7 +406,7 @@ def monte_carlo_degree_one(
     ocean_function = 1.0 - land_function
 
     # Calculating Legendre Polynomials using Holmes and Featherstone relation
-    PLM, dPLM = gravtk.plm_holmes(LMAX, np.cos(th))
+    PLM, dPLM = gravtk.math.plm_holmes(LMAX, np.cos(th))
 
     # calculate spherical harmonics of ocean function to degree 1
     # mass is equivalent to 1 cm ocean height change
@@ -422,7 +424,7 @@ def monte_carlo_degree_one(
 
     # Gaussian Smoothing (Jekeli, 1981)
     if RAD != 0:
-        wt = 2.0 * np.pi * gravtk.gauss_weights(RAD, LMAX)
+        wt = 2.0 * np.pi * gravtk.math.gauss_weights(RAD, LMAX)
         attributes['smoothing_radius'] = f'{RAD:0.0f} km'
     else:
         # else = 1
@@ -571,7 +573,7 @@ def monte_carlo_degree_one(
 
     # input spherical harmonic datafiles to be used in monte carlo
     error_Ylms = []
-    # for each file to be removed
+    # for each spherical harmonic error file
     for ERROR_FILE in ERROR_FILES:
         # file in ascii, netCDF4 or HDF5 formats
         Ylms = gravtk.harmonics().from_file(ERROR_FILE, format=DATAFORM)
@@ -674,44 +676,17 @@ def monte_carlo_degree_one(
         'l,l,lmh->lmh', dfactor, wt, PLM[: LMAX + 1, : MMAX + 1, :]
     )
 
-    # Initializing 3x3 I-Parameter matrix
-    # (see equations 12 and 13 of Swenson et al., 2008)
-    IMAT = np.zeros((3, 3))
-    # I-Parameter matrix accounts for the fact that the GRACE data only
-    # includes spherical harmonic degrees greater than or equal to 2
-    # C10, C11, S11
-    PC10 = np.einsum('h...,p...->ph...', P10, m_phi[0, :].real)
-    PC11 = np.einsum('h...,p...->ph...', P11, m_phi[1, :].real)
-    PS11 = np.einsum('h...,p...->ph...', P11, m_phi[1, :].imag)
-    # C10: C10, C11, S11
-    IMAT[0, 0] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC10, ocean_function, PC10
-    )
-    IMAT[1, 0] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC10, ocean_function, PC11
-    )
-    IMAT[2, 0] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC10, ocean_function, PS11
-    )
-    # C11: C10, C11, S11
-    IMAT[0, 1] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC11, ocean_function, PC10
-    )
-    IMAT[1, 1] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC11, ocean_function, PC11
-    )
-    IMAT[2, 1] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC11, ocean_function, PS11
-    )
-    # S11: C10, C11, S11
-    IMAT[0, 2] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PS11, ocean_function, PC10
-    )
-    IMAT[1, 2] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PS11, ocean_function, PC11
-    )
-    IMAT[2, 2] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PS11, ocean_function, PS11
+    # Legendre Polynomials for C10, C11, S11
+    P1 = np.zeros((3, nlon, nlat))
+    P1[0] = np.einsum('h...,p...->ph...', P10, m_phi[0, :].real)
+    P1[1] = np.einsum('h...,p...->ph...', P11, m_phi[1, :].real)
+    P1[2] = np.einsum('h...,p...->ph...', P11, m_phi[1, :].imag)
+
+    # I-Parameter matrix (see equations 12 and 13 of Swenson et al., 2008)
+    # accounts for the fact that the GRACE data only includes
+    # spherical harmonic degrees greater than or equal to 2
+    IMAT = norm * np.einsum(
+        'h,iph,ph,jph->ji', int_fact, P1, ocean_function, P1
     )
 
     # get seasonal variations of an initial geocenter correction
@@ -723,26 +698,28 @@ def monte_carlo_degree_one(
     iteration.C10 = np.zeros((n_files, RUNS))
     iteration.C11 = np.zeros((n_files, RUNS))
     iteration.S11 = np.zeros((n_files, RUNS))
+    # random number generator for the perturbations
+    rng = np.random.default_rng(SEED)
     # for each monte carlo iteration
     for n_iter in range(0, RUNS):
         # calculate non-iterated terms for each file (G-matrix parameters)
         for t in range(n_files):
             # calculate uncertainty for time t and each degree/order
-            Ylms = gravtk.harmonics(lmax=LMAX, mmax=MMAX)
-            Ylms.clm = (
-                1.0 - 2.0 * np.random.rand(LMAX + 1, MMAX + 1)
-            ) * delta_Ylms.clm
-            Ylms.slm = (
-                1.0 - 2.0 * np.random.rand(LMAX + 1, MMAX + 1)
-            ) * delta_Ylms.slm
+            Ylms = gravtk.harmonics.zeros(lmax=LMAX, mmax=MMAX)
+            Ylms.clm += delta_Ylms.clm * gravtk.math.perturb(
+                rng, Ylms.shape, DISTRIBUTION=DISTRIBUTION
+            )
+            Ylms.slm += delta_Ylms.slm * gravtk.math.perturb(
+                rng, Ylms.shape, DISTRIBUTION=DISTRIBUTION
+            )
             # add additional uncertainty terms
             for eYlms in error_Ylms:
-                Ylms.clm += (
-                    1.0 - 2.0 * np.random.rand(LMAX + 1, MMAX + 1)
-                ) * eYlms.clm
-                Ylms.slm += (
-                    1.0 - 2.0 * np.random.rand(LMAX + 1, MMAX + 1)
-                ) * eYlms.slm
+                Ylms.clm += eYlms.clm * gravtk.math.perturb(
+                    rng, Ylms.shape, DISTRIBUTION=DISTRIBUTION
+                )
+                Ylms.slm += eYlms.slm * gravtk.math.perturb(
+                    rng, Ylms.shape, DISTRIBUTION=DISTRIBUTION
+                )
 
             # Removing monthly GIA signal, atmospheric correction
             # and the auxiliary coefficients
@@ -755,9 +732,6 @@ def monte_carlo_degree_one(
 
             # G matrix calculates the GRACE ocean mass variations
             G = gravtk.geocenter()
-            G.C10 = 0.0
-            G.C11 = 0.0
-            G.S11 = 0.0
             # subset GRACE to degrees 2+ for calculating ocean mass
             l2 = slice(2, LMAX + 1)
             pconv = np.einsum(
@@ -770,27 +744,16 @@ def monte_carlo_degree_one(
             # calculate G matrix parameters through a summation of each latitude
             # summation of integration factors, Legendre polynomials,
             # (convolution of order and harmonics) and the ocean mass at t
-            G.C10 = norm * np.einsum(
-                'h...,ph...,ph...,ph...->...',
+            G1 = np.einsum(
+                'h...,iph...,ph...,ph...->i...',
                 int_fact,
-                PC10,
+                P1,
                 ocean_function,
                 rmass,
             )
-            G.C11 = norm * np.einsum(
-                'h...,ph...,ph...,ph...->...',
-                int_fact,
-                PC11,
-                ocean_function,
-                rmass,
-            )
-            G.S11 = norm * np.einsum(
-                'h...,ph...,ph...,ph...->...',
-                int_fact,
-                PS11,
-                ocean_function,
-                rmass,
-            )
+            G.C10 = norm * G1[0]
+            G.C11 = norm * G1[1]
+            G.S11 = norm * G1[2]
 
             # seasonal component of geocenter variation for land water
             GSM_Ylms.clm[1, 0, t] = seasonal_geocenter.C10[t]
@@ -898,20 +861,13 @@ def monte_carlo_degree_one(
 
             # eustatic coefficients of degree 1
             CMAT = np.array([eustatic.C10, eustatic.C11, eustatic.S11])
-            # G Matrix for time t
+            # G Matrix
             GMAT = np.array([G.C10, G.C11, G.S11])
             # calculate degree 1 solution for iteration
             # this is mathematically equivalent to an iterative procedure
             # whereby the initial degree one coefficients are used to update
             # the G Matrix until (C10, C11, S11) converge
-            if SOLVER == 'inv':
-                DMAT = np.dot(np.linalg.inv(IMAT), (CMAT - GMAT))
-            elif SOLVER == 'lstsq':
-                DMAT = np.linalg.lstsq(IMAT, (CMAT - GMAT), rcond=-1)[0]
-            elif SOLVER in ('gelsd', 'gelsy', 'gelss'):
-                DMAT, res, rnk, s = scipy.linalg.lstsq(
-                    IMAT, (CMAT - GMAT), lapack_driver=SOLVER
-                )
+            DMAT = gravtk.math.solve(IMAT, (CMAT - GMAT), SOLVER=SOLVER)
             # save geocenter for iteration and time t after restoring fields
             iteration.C10[t, n_iter] = (
                 DMAT[0] / dfactor[1] + gia.C10[t] + atm.C10[t] + remove.C10[t]
@@ -928,10 +884,10 @@ def monte_carlo_degree_one(
         iteration.S11[:, n_iter] -= iteration.S11[:, n_iter].mean()
 
     # calculate mean degree one time series through all iterations
-    MEAN = gravtk.geocenter()
-    MEAN.C10 = np.mean(iteration.C10, axis=1)
-    MEAN.C11 = np.mean(iteration.C11, axis=1)
-    MEAN.S11 = np.mean(iteration.S11, axis=1)
+    DEG1 = gravtk.geocenter()
+    DEG1.C10 = np.mean(iteration.C10, axis=1)
+    DEG1.C11 = np.mean(iteration.C11, axis=1)
+    DEG1.S11 = np.mean(iteration.S11, axis=1)
 
     # calculate RMS off of mean time series
     RMS = gravtk.geocenter()
@@ -940,20 +896,14 @@ def monte_carlo_degree_one(
     RMS.S11 = np.zeros((n_files))
     for t in range(n_files):
         RMS.C10[t] = np.sqrt(
-            np.sum((iteration.C10[t, :] - MEAN.C10[t]) ** 2) / RUNS
+            np.sum((iteration.C10[t, :] - DEG1.C10[t]) ** 2) / RUNS
         )
         RMS.C11[t] = np.sqrt(
-            np.sum((iteration.C11[t, :] - MEAN.C11[t]) ** 2) / RUNS
+            np.sum((iteration.C11[t, :] - DEG1.C11[t]) ** 2) / RUNS
         )
         RMS.S11[t] = np.sqrt(
-            np.sum((iteration.S11[t, :] - MEAN.S11[t]) ** 2) / RUNS
+            np.sum((iteration.S11[t, :] - DEG1.S11[t]) ** 2) / RUNS
         )
-
-    # Convert inverted solutions into fully normalized spherical harmonics
-    # for each of the geocenter solutions (C10, C11, S11)
-    DEG1 = MEAN.scale(1.0 / dfactor[1])
-    # convert estimated monte carlo errors into fully normalized harmonics
-    ERROR = RMS.scale(1.0 / dfactor[1])
 
     # output degree 1 coefficients
     file_format = '{0}_{1}_{2}{3}{4}{5}{6}{7}.{8}'
@@ -989,9 +939,9 @@ def monte_carlo_degree_one(
                 DEG1.C10[t],
                 DEG1.C11[t],
                 DEG1.S11[t],
-                ERROR.C10[t],
-                ERROR.C11[t],
-                ERROR.S11[t],
+                RMS.C10[t],
+                RMS.C11[t],
+                RMS.S11[t],
                 mon,
             )
         )
@@ -1050,7 +1000,7 @@ def monte_carlo_degree_one(
             ),
             zlib=True,
         )
-        nc[key][:] = var[:, :] / dfactor[1]
+        nc[key][:] = var[...]
         for att_name, att_val in attrs[key].items():
             nc[key].setncattr(att_name, att_val)
 
@@ -1063,63 +1013,6 @@ def monte_carlo_degree_one(
     # set the permissions mode of the output file
     FILE2.chmod(mode=MODE)
     output_files.append(FILE2)
-
-    # create plot showing monte carlo iterations
-    if PLOT:
-        # 3 row plot (C10, C11 and S11)
-        ax = {}
-        fig, (ax[0], ax[1], ax[2]) = plt.subplots(
-            nrows=3, sharex=True, figsize=(6, 9)
-        )
-        # show solutions for each iteration
-        plot_colors = iter(cm.rainbow(np.linspace(0, 1, RUNS)))
-        for j in range(n_iter):
-            color_j = next(plot_colors)
-            # C10, C11 and S11
-            ax[0].plot(months, 10.0 * iteration.C10[:, j], color=color_j)
-            ax[1].plot(months, 10.0 * iteration.C11[:, j], color=color_j)
-            ax[2].plot(months, 10.0 * iteration.S11[:, j], color=color_j)
-        # mean C10, C11 and S11
-        ax[0].plot(months, 10.0 * MEAN.C10, color='k', lw=1.5)
-        ax[1].plot(months, 10.0 * MEAN.C11, color='k', lw=1.5)
-        ax[2].plot(months, 10.0 * MEAN.S11, color='k', lw=1.5)
-        # labels and set limits
-        ax[0].set_ylabel('mm', fontsize=14)
-        ax[1].set_ylabel('mm', fontsize=14)
-        ax[2].set_ylabel('mm', fontsize=14)
-        ax[2].set_xlabel('Grace Month', fontsize=14)
-        ax[2].set_xlim(
-            np.floor(months[0] / 10.0) * 10.0, np.ceil(months[-1] / 10.0) * 10.0
-        )
-        ax[2].xaxis.set_minor_locator(ticker.MultipleLocator(5))
-        ax[2].xaxis.get_major_formatter().set_useOffset(False)
-        # add axis labels and adjust font sizes for axis ticks
-        for i, lbl in enumerate(['C10', 'C11', 'S11']):
-            # axis label
-            artist = offsetbox.AnchoredText(
-                lbl,
-                pad=0.0,
-                frameon=False,
-                loc=2,
-                prop=dict(size=16, weight='bold'),
-            )
-            ax[i].add_artist(artist)
-            # axes tick adjustments
-            ax[i].tick_params(
-                axis='both', which='both', labelsize=14, direction='in'
-            )
-        # adjust locations of subplots and save to file
-        fig.subplots_adjust(
-            left=0.12, right=0.94, bottom=0.06, top=0.98, hspace=0.1
-        )
-        args = (PROC, DREL, model_str, ds_str)
-        FILE = 'Geocenter_Monte_Carlo_{0}_{1}_{2}{3}.pdf'.format(*args)
-        PLOT1 = DIRECTORY.joinpath(FILE)
-        plt.savefig(PLOT1, format='pdf')
-        plt.clf()
-        # set the permissions mode of the output files
-        PLOT1.chmod(mode=MODE)
-        output_files.append(PLOT1)
 
     # return the list of output files
     return output_files
@@ -1146,7 +1039,7 @@ def print_harmonic(fid, kl):
     fid.write('      {0:20}: {1}\n'.format('long_name', long_name))
     fid.write('      {0:20}: {1:0.3f}\n'.format('value', kl))
     # data format
-    data_format = '(f11.4,3e14.6,i4)'
+    data_format = '(f11.4,6e14.6,i4)'
     fid.write('    {0:22}: {1}\n'.format('formatting_string', data_format))
     fid.write('\n')
 
@@ -1190,11 +1083,13 @@ def print_global(fid, PROC, DREL, MODEL, GIA, SLR, S21, month):
     fid.write('    {0:22}: {1}\n'.format('summary', ''.join(summary)))
     project = []
     project.append('NASA Gravity Recovery And Climate Experiment (GRACE)')
-    project.append('GRACE Follow-On (GRACE-FO)') if (DREL == 'RL06') else None
+    if DREL in ('RL06', 'RL07'):
+        project.append('GRACE Follow-On (GRACE-FO)')
     fid.write('    {0:22}: {1}\n'.format('project', ', '.join(project)))
     keywords = []
     keywords.append('GRACE')
-    keywords.append('GRACE-FO') if (DREL == 'RL06') else None
+    if DREL in ('RL06', 'RL07'):
+        keywords.append('GRACE-FO')
     # keywords.append('Level-2')
     keywords.append('Spherical Harmonic Model')
     keywords.append('Gravitational Field')
@@ -1226,7 +1121,7 @@ def print_global(fid, PROC, DREL, MODEL, GIA, SLR, S21, month):
         )
     )
     ack.append('GRACE is a joint mission of NASA (USA) and DLR (Germany)')
-    if DREL == 'RL06':
+    if DREL in ('RL06', 'RL07'):
         ack.append(
             'GRACE-FO is a joint mission of NASA (USA) and GFZ (Germany)'
         )
@@ -1525,6 +1420,21 @@ def arguments():
         default=10000,
         help='Number of Monte Carlo iterations',
     )
+    # distribution of the Monte Carlo perturbations
+    parser.add_argument(
+        '--distribution',
+        type=str,
+        default='normal',
+        choices=['normal', 'uniform'],
+        help='Distribution of the uncertainties for the perturbations',
+    )
+    # seed for the random number generator
+    parser.add_argument(
+        '--seed',
+        type=int,
+        default=None,
+        help='Seed for the random number generator',
+    )
     # different treatments of the load Love numbers
     # 0: Han and Wahr (1995) values from PREM
     # 1: Gegout (2005) values from PREM
@@ -1734,14 +1644,6 @@ def arguments():
         default=land_mask_file,
         help='Land-sea mask for calculating ocean mass and land water flux',
     )
-    # create output plots
-    parser.add_argument(
-        '--plot',
-        '-p',
-        default=False,
-        action='store_true',
-        help='Create output plots for Monte Carlo iterations',
-    )
     # Output log file for each job in forms
     # validrun_2002-04-01T00:00:00_PID-00000.log
     # failedrun_2002-04-01T00:00:00_PID-00000.log
@@ -1799,6 +1701,8 @@ def main():
             MMAX=args.mmax,
             DESTRIPE=args.destripe,
             RUNS=args.runs,
+            DISTRIBUTION=args.distribution,
+            SEED=args.seed,
             LOVE_NUMBERS=args.love,
             LOVE_K1=args.kl,
             GIA=args.gia,
@@ -1822,7 +1726,6 @@ def main():
             FINGERPRINT=args.fingerprint,
             EXPANSION=args.expansion,
             LANDMASK=args.mask,
-            PLOT=args.plot,
             MODE=args.mode,
         )
     except Exception as exc:

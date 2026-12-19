@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 grace_spatial_error.py
-Written by Tyler Sutterley (08/2026)
+Written by Tyler Sutterley (12/2026)
 
 Calculates the GRACE/GRACE-FO errors following Wahr et al. (2006)
 
@@ -119,6 +119,7 @@ REFERENCES:
         http://dx.doi.org/10.1029/2005GL025305
 
 UPDATE HISTORY:
+    Updated 12/2026: use functions from the math module
     Updated 08/2026: use default file logger for valid and failed program runs
         include additional attributes to output files for CF compliance
         use np.einsum and Euler's formula for spherical harmonic summations
@@ -264,7 +265,7 @@ def grace_spatial_error(
 
     # Calculating the Gaussian smoothing for radius RAD
     if RAD != 0:
-        wt = 2.0 * np.pi * gravtk.gauss_weights(RAD, LMAX)
+        wt = 2.0 * np.pi * gravtk.math.gauss_weights(RAD, LMAX)
         gw_str = f'_r{RAD:0.0f}km'
         attributes['smoothing_radius'] = f'{RAD:0.0f} km'
     else:
@@ -482,7 +483,7 @@ def grace_spatial_error(
     # Computing plms for converting to spatial domain
     phi = np.radians(grid.lon)
     theta = np.radians(90.0 - grid.lat)
-    PLM, dPLM = gravtk.plm_holmes(LMAX, np.cos(theta))
+    PLM, dPLM = gravtk.math.plm_holmes(LMAX, np.cos(theta))
     # square of legendre polynomials truncated to order MMAX
     mm = np.arange(0, MMAX + 1)
     PLM2 = PLM[:, mm, :] ** 2

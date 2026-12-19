@@ -9092,8 +9092,9 @@ packages:
   - python >=3.11
   - python-dateutil
   license: MIT
+  license_family: MIT
   purls:
-  - pkg:pypi/geoid-toolkit?source=compressed-mapping
+  - pkg:pypi/geoid-toolkit?source=hash-mapping
   run_exports: {}
   size: 85592787
   timestamp: 1790852337775
@@ -17368,6 +17369,7 @@ packages:
   - matplotlib
   - netcdf4
   - numpy
+  - packaging
   - platformdirs
   - python-dateutil
   - pyyaml

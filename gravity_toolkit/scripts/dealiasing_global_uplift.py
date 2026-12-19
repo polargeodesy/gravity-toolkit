@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 dealiasing_global_uplift.py
-Written by Tyler Sutterley (08/2026)
+Written by Tyler Sutterley (12/2026)
 
 Reads GRACE/GRACE-FO level-1b dealiasing data files for global atmospheric
 and oceanic loading and estimates anomalies in elastic crustal uplift
@@ -67,6 +67,7 @@ PROGRAM DEPENDENCIES:
     utilities.py: download and management utilities for files
 
 UPDATE HISTORY:
+    Updated 12/2026: use functions from the math module
     Updated 08/2026: use default file logger for valid and failed program runs
     Updated 05/2023: use pathlib to define and operate on paths
     Updated 03/2023: attributes from units class for output netCDF4/HDF5 files
@@ -138,7 +139,7 @@ def dealiasing_global_uplift(
         ATMOSPHERE = 'ECMWF'
         OCEAN_MODEL = 'OMCT'
         LMAX = 100
-    elif DREL in ('RL06',):
+    elif DREL in ('RL06', 'RL07'):
         # for 00, 03, 06, 09, 12, 15, 18 and 21
         nt = 8
         ATMOSPHERE = 'ECMWF'
@@ -250,7 +251,7 @@ def dealiasing_global_uplift(
 
     # Computing plms for converting to spatial domain
     theta = np.radians(90.0 - grid.lat)
-    PLM, dPLM = gravtk.plm_holmes(LMAX, np.cos(theta))
+    PLM, dPLM = gravtk.math.plm_holmes(LMAX, np.cos(theta))
 
     # for each tar file
     for input_file in sorted(input_tar_files):

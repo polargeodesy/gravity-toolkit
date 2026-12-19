@@ -1,47 +1,46 @@
 .. _release-v1.2.2:
 
-==================
-`Release v1.2.2`__
-==================
+================
+:release:`1.2.2`
+================
 
-* ``feat``: add land_stokes function to parallel ocean_stokes `(#138) <https://github.com/polargeodesy/gravity-toolkit/pull/138>`_
-* ``docs``: update font and style of flowchart `(#138) <https://github.com/polargeodesy/gravity-toolkit/pull/138>`_
-* ``feat``: add zorder to quick mascon plot `(#138) <https://github.com/polargeodesy/gravity-toolkit/pull/138>`_
-* ``fix``: environment for auto update `(#138) <https://github.com/polargeodesy/gravity-toolkit/pull/138>`_
-* ``feat``: add string representation of major classes `(#139) <https://github.com/polargeodesy/gravity-toolkit/pull/139>`_
-* ``feat``: add raster program for GRACE projected fields `(#139) <https://github.com/polargeodesy/gravity-toolkit/pull/139>`_
-* ``ci``: bump versions of imported actions `(#139) <https://github.com/polargeodesy/gravity-toolkit/pull/139>`_
-* ``ci``: use mamba for builds `(#140) <https://github.com/polargeodesy/gravity-toolkit/pull/140>`_
-* ``docs``: use micromamba for RTD builds `(#140) <https://github.com/polargeodesy/gravity-toolkit/pull/140>`_
-* ``fix``: check that collection metadata urls exist `(#141) <https://github.com/polargeodesy/gravity-toolkit/pull/141>`_
-* ``fix``: don't restrict version number to a set list of presently available `(#141) <https://github.com/polargeodesy/gravity-toolkit/pull/141>`_
-* ``feat``: output netCDF4 files for all geocenter runs `(#142) <https://github.com/polargeodesy/gravity-toolkit/pull/142>`_
-* ``fix``: plot S11 `(#142) <https://github.com/polargeodesy/gravity-toolkit/pull/142>`_
-* ``fix``: prevent double printing of filenames when using debug `(#143) <https://github.com/polargeodesy/gravity-toolkit/pull/143>`_
-* ``refactor``: simplify I-matrix and G-matrix calculations `(#143) <https://github.com/polargeodesy/gravity-toolkit/pull/143>`_
-* ``feat``: add widget for setting endpoint for accessing PODAAC data `(#145) <https://github.com/polargeodesy/gravity-toolkit/pull/145>`_
-* ``fix``: added check to verify access to s3 buckets `(#145) <https://github.com/polargeodesy/gravity-toolkit/pull/145>`_
-* ``feat``: add Greenland 5 map code `(#145) <https://github.com/polargeodesy/gravity-toolkit/pull/145>`_
-* ``fix``: autoupdate files `(#145) <https://github.com/polargeodesy/gravity-toolkit/pull/145>`_
-* ``fix``: add ssl context update for deprecation `(#145) <https://github.com/polargeodesy/gravity-toolkit/pull/145>`_
-* ``fix``: spelling mistakes `(#145) <https://github.com/polargeodesy/gravity-toolkit/pull/145>`_
-* ``fix``:  place time and month variables in try/except block `(#145) <https://github.com/polargeodesy/gravity-toolkit/pull/145>`_
-* ``feat``: added argument for products in CMR shortname query `(#145) <https://github.com/polargeodesy/gravity-toolkit/pull/145>`_
-* ``fix``: increase mask buffer to twice the smoothing radius in raster `(#145) <https://github.com/polargeodesy/gravity-toolkit/pull/145>`_
-* ``refactor``: use wrapper to importlib for optional dependencies `(#146) <https://github.com/polargeodesy/gravity-toolkit/pull/146>`_
-* ``feat``: make classes subscriptable and allow item assignment `(#146) <https://github.com/polargeodesy/gravity-toolkit/pull/146>`_
-* ``feat``: add lomb scargle wrapper program `(#146) <https://github.com/polargeodesy/gravity-toolkit/pull/146>`_
-* ``refactor``: remove timescale class and leap second calculations `(#146) <https://github.com/polargeodesy/gravity-toolkit/pull/146>`_
-* ``fix``: update CMR search utility to replace deprecated scrolling `(#147) <https://github.com/polargeodesy/gravity-toolkit/pull/147>`_
-* ``fix``: endpoint for TN-13 and TN-14 is now documentation `(#148) <https://github.com/polargeodesy/gravity-toolkit/pull/148>`_
-* ``feat``: add function to scrape GSFC website for GRACE mascons `(#149) <https://github.com/polargeodesy/gravity-toolkit/pull/149>`_
-* ``fix``: deprecated widget object copies for  `#150 <https://github.com/polargeodesy/gravity-toolkit/issues/150>`_ `(#151) <https://github.com/polargeodesy/gravity-toolkit/pull/151>`_
-* ``fix``: add polar argument for x == +/-1 to prevent drift `(#151) <https://github.com/polargeodesy/gravity-toolkit/pull/151>`_
-* ``feat``: allow reading love numbers where degree is infinite `(#151) <https://github.com/polargeodesy/gravity-toolkit/pull/151>`_
-* ``fix``: check if the GRACE/GRACE-FO files are gfc format for  `#152 <https://github.com/polargeodesy/gravity-toolkit/issues/152>`_ `(#153) <https://github.com/polargeodesy/gravity-toolkit/pull/153>`_
-* ``docs``: use ``sphinxcontrib-bibtex`` for citations `(#154) <https://github.com/polargeodesy/gravity-toolkit/pull/154>`_
-* ``fix``: deprecated tick label resizing `(#155) <https://github.com/polargeodesy/gravity-toolkit/pull/155>`_
-* ``docs``: merge multiple bibtex citations together `(#156) <https://github.com/polargeodesy/gravity-toolkit/pull/156>`_
-* ``fix``: deprecated tick label resizing `(#156) <https://github.com/polargeodesy/gravity-toolkit/pull/156>`_
+* ``feat``: add land_stokes function to parallel ocean_stokes :pull:`138`
+* ``docs``: update font and style of flowchart :pull:`138`
+* ``feat``: add zorder to quick mascon plot :pull:`138`
+* ``fix``: environment for auto update :pull:`138`
+* ``feat``: add string representation of major classes :pull:`139`
+* ``feat``: add raster program for GRACE projected fields :pull:`139`
+* ``ci``: bump versions of imported actions :pull:`139`
+* ``ci``: use mamba for builds :pull:`140`
+* ``docs``: use micromamba for RTD builds :pull:`140`
+* ``fix``: check that collection metadata urls exist :pull:`141`
+* ``fix``: don't restrict version number to a set list of presently available :pull:`141`
+* ``feat``: output netCDF4 files for all geocenter runs :pull:`142`
+* ``fix``: plot S11 :pull:`142`
+* ``fix``: prevent double printing of filenames when using debug :pull:`143`
+* ``refactor``: simplify I-matrix and G-matrix calculations :pull:`143`
+* ``feat``: add widget for setting endpoint for accessing PODAAC data :pull:`145`
+* ``fix``: added check to verify access to s3 buckets :pull:`145`
+* ``feat``: add Greenland 5 map code :pull:`145`
+* ``fix``: autoupdate files :pull:`145`
+* ``fix``: add ssl context update for deprecation :pull:`145`
+* ``fix``: spelling mistakes :pull:`145`
+* ``fix``:  place time and month variables in try/except block :pull:`145`
+* ``feat``: added argument for products in CMR shortname query :pull:`145`
+* ``fix``: increase mask buffer to twice the smoothing radius in raster :pull:`145`
+* ``refactor``: use wrapper to importlib for optional dependencies :pull:`146`
+* ``feat``: make classes subscriptable and allow item assignment :pull:`146`
+* ``feat``: add lomb scargle wrapper program :pull:`146`
+* ``refactor``: remove timescale class and leap second calculations :pull:`146`
+* ``fix``: update CMR search utility to replace deprecated scrolling :pull:`147`
+* ``fix``: endpoint for TN-13 and TN-14 is now documentation :pull:`148`
+* ``feat``: add function to scrape GSFC website for GRACE mascons :pull:`149`
+* ``fix``: deprecated widget object copies for  :issue:`150` :pull:`151`
+* ``fix``: add polar argument for x == +/-1 to prevent drift :pull:`151`
+* ``feat``: allow reading love numbers where degree is infinite :pull:`151`
+* ``fix``: check if the GRACE/GRACE-FO files are gfc format for  :issue:`152` :pull:`153`
+* ``docs``: use ``sphinxcontrib-bibtex`` for citations :pull:`154`
+* ``fix``: deprecated tick label resizing :pull:`155`
+* ``docs``: merge multiple bibtex citations together :pull:`156`
+* ``fix``: deprecated tick label resizing :pull:`156`
 
-.. __: https://github.com/polargeodesy/gravity-toolkit/releases/tag/1.2.2

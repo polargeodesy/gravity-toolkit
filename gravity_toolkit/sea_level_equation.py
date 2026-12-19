@@ -1,8 +1,8 @@
 #!/usr/bin/env python
 """
-sea_level_equation.py (08/2026)
+sea_level_equation.py (12/2026)
 Solves the sea level equation with the option of including polar motion feedback
-Uses a Clenshaw summation to calculate the spherical harmonic summation
+Uses fully-normalized Legendre polynomials for the spherical harmonic summation
 
 CALLING SEQUENCE:
     sea_level = sea_level_equation(loadClm, loadSlm, glon, glat, landmask,
@@ -37,7 +37,6 @@ OPTIONS:
     ITERATIONS: maximum number of iterations for the solver
     PLM: input Legendre polynomials
     FILL_VALUE: value used over land points
-    SCALE: scaling factor to prevent underflow in Clenshaw summation
 
 PYTHON DEPENDENCIES:
     numpy: Scientific Computing Tools For Python (https://numpy.org)
@@ -90,6 +89,8 @@ REFERENCES:
         https://doi.org/10.1029/JB090iB11p09363
 
 UPDATE HISTORY:
+    Updated 12/2026: use Legendre polynomials for spherical harmonic synthesis
+        replacing the Clenshaw summation to improve computational speed
     Updated 08/2026: use upstream file logger for verbose output
         simplify Clenshaw summation to reduce memory usage
     Updated 07/2026: use np.einsum for spherical harmonic summations
@@ -128,9 +129,9 @@ UPDATE HISTORY:
 
 import logging
 import numpy as np
-from gravity_toolkit.gen_harmonics import gen_harmonics
-from gravity_toolkit.associated_legendre import plm_holmes
+import gravity_toolkit.math
 from gravity_toolkit.units import units
+from gravity_toolkit.gen_harmonics import gen_harmonics
 
 
 # PURPOSE: Computes Sea Level Fingerprints including polar motion feedback
@@ -149,15 +150,14 @@ def sea_level_equation(
     ITERATIONS=6,
     PLM=None,
     FILL_VALUE=0,
-    SCALE=1e-280,
     **kwargs,
 ):
     r"""
     Solves the sea level equation with the option of including
     polar motion feedback :cite:p:`Farrell:1976hm,Kendall:2005ds,Mitrovica:2003cq`
 
-    Uses a Clenshaw summation to calculate the spherical harmonic
-    summation :cite:p:`Holmes:2002ff,Tscherning:1982tu`
+    Uses fully-normalized Legendre polynomials to calculate the
+    spherical harmonic summation :cite:p:`Holmes:2002ff`
 
     Parameters
     ----------
@@ -199,8 +199,6 @@ def sea_level_equation(
         Legendre polynomials
     FILL_VALUE: float, default 0
         Invalid value used over land points
-    SCALE: float, default 1e-280
-        Scaling factor to prevent underflow in Clenshaw summation
 
     Returns
     -------
@@ -318,10 +316,7 @@ def sea_level_equation(
     # added option to precompute plms to improve computational speed
     if PLM is None:
         # calculate Legendre polynomials using Holmes and Featherstone relation
-        PLM, dPLM = plm_holmes(LMAX, np.cos(th))
-    # calculate sin of colatitudes
-    gth, gphi = np.meshgrid(th, phi)
-    u = np.sin(gth[ii, jj])
+        PLM, dPLM = gravity_toolkit.math.plm_holmes(LMAX, np.cos(th))
     # indices of spherical harmonics for calculating eps
     l1, m1 = np.tril_indices(LMAX + 1)
 
@@ -360,25 +355,15 @@ def sea_level_equation(
     while (eps > eps_max) and (n_iter <= ITERATIONS):
         # zero out the sea level field for this iteration
         sea_level[:, :] = 0.0
-        # calculate combined spherical harmonics for Clenshaw summation
+        # calculate combined spherical harmonics for summation
         Ylm1 = coefh * height_Ylms.ilm + rad_e * coefp * loadYlms
 
-        # initate summation
-        s_m = 0.0
-        # iterate to calculate complete summation
-        for m in range(LMAX, 0, -1):
-            # calculate summation for order m
-            a_m = np.sqrt((2.0 * m + 3.0) / (2.0 * m + 2.0))
-            cs_m = _clenshaw(np.cos(th), m, Ylm1, LMAX, SCALE=SCALE)
-            g = np.einsum('h...,p...->ph...', cs_m, m_phi[:, m])
-            # update summation and discard imaginary component
-            s_m *= a_m * u
-            s_m += g[ii, jj].real
-        # add the l=0/m=0 term
-        cs_m = _clenshaw(np.cos(th), 0, Ylm1, LMAX, SCALE=SCALE)
-        gs_m = np.kron(np.ones((nphi, 1)), cs_m.real)
+        # sum over degrees for each order and colatitude (output [m,theta])
+        Am = np.einsum('lm,lmh->mh', Ylm1, PLM[: LMAX + 1, : LMAX + 1, :])
+        # sum over orders for each longitude (real part of the product)
+        grid = np.dot(m_phi.real, Am.real) - np.dot(m_phi.imag, Am.imag)
         # calculate new sea level for iteration
-        sea_level[ii, jj] = np.sqrt(3.0) * u * s_m + gs_m[ii, jj]
+        sea_level[ii, jj] = grid[ii, jj]
 
         # calculate spherical harmonic field for iteration
         Ylms = gen_harmonics(sea_level, glon, glat, LMAX=LMAX, PLM=PLM)
@@ -424,98 +409,3 @@ def sea_level_equation(
 
     # return the sea level spatial field
     return sea_level
-
-
-# PURPOSE: compute Clenshaw summation of the fully normalized associated
-# Legendre's function for constant order m
-def _clenshaw(t, m, Ylm1, lmax, SCALE=1e-280):
-    r"""
-    Compute conditioned arrays for Clenshaw summation from the fully-normalized
-    associated Legendre's function for an order m
-
-    Parameters
-    ----------
-    t: np.ndarray
-        elements ranging from -1 to 1, typically :math:`\cos(\theta)`,
-        where :math:`\theta` is the colatitude in radians
-    m: int
-        spherical harmonic order
-    Ylm1: np.ndarray
-        complex form of spherical harmonics
-    lmax: int
-        maximum spherical harmonic degree (truncation limit)
-    SCALE: float, default 1e-280
-        scaling factor to prevent underflow in Clenshaw summation
-
-    Returns
-    -------
-    s_m: np.ndarray
-        conditioned array for clenshaw summation
-    """
-    # allocate for output matrix
-    N = len(t)
-    s_m = np.zeros((N), dtype=np.clongdouble)
-    # scaling to prevent overflow
-    ylm = SCALE * Ylm1.astype(np.clongdouble)
-    # convert lmax and m to float
-    lm = np.float64(lmax)
-    mm = np.float64(m)
-    if m == lmax:
-        s_m[:] = np.copy(ylm[lmax, lmax])
-    elif m == (lmax - 1):
-        a_lm = (
-            np.sqrt(
-                ((2.0 * lm - 1.0) * (2.0 * lm + 1.0)) / ((lm - mm) * (lm + mm))
-            )
-            * t
-        )
-        s_m[:] = a_lm * ylm[lmax, lmax - 1] + ylm[lmax - 1, lmax - 1]
-    elif (m <= (lmax - 2)) and (m >= 1):
-        s_mm_minus_2 = np.copy(ylm[lmax, m])
-        a_lm = (
-            np.sqrt(
-                ((2.0 * lm - 1.0) * (2.0 * lm + 1.0)) / ((lm - mm) * (lm + mm))
-            )
-            * t
-        )
-        s_mm_minus_1 = a_lm * s_mm_minus_2 + ylm[lmax - 1, m]
-        for l in range(lmax - 2, m - 1, -1):
-            ll = np.float64(l)
-            a_lm = (
-                np.sqrt(
-                    ((2.0 * ll + 1.0) * (2.0 * ll + 3.0))
-                    / ((ll + 1.0 - mm) * (ll + 1.0 + mm))
-                )
-                * t
-            )
-            b_lm = np.sqrt(
-                ((2.0 * ll + 5.0) * (ll + mm + 1.0) * (ll - mm + 1.0))
-                / ((ll + 2.0 - mm) * (ll + 2.0 + mm) * (2.0 * ll + 1.0))
-            )
-            s_mm_l = a_lm * s_mm_minus_1 - b_lm * s_mm_minus_2 + ylm[l, m]
-            s_mm_minus_2 = np.copy(s_mm_minus_1)
-            s_mm_minus_1 = np.copy(s_mm_l)
-        s_m[:] = np.copy(s_mm_l)
-    elif m == 0:
-        s_mm_minus_2 = np.copy(ylm[lmax, 0])
-        a_lm = np.sqrt(((2.0 * lm - 1.0) * (2.0 * lm + 1.0)) / (lm * lm)) * t
-        s_mm_minus_1 = a_lm * s_mm_minus_2 + ylm[lmax - 1, 0]
-        for l in range(lmax - 2, m - 1, -1):
-            ll = np.float64(l)
-            a_lm = (
-                np.sqrt(
-                    ((2.0 * ll + 1.0) * (2.0 * ll + 3.0))
-                    / ((ll + 1.0) * (ll + 1.0))
-                )
-                * t
-            )
-            b_lm = np.sqrt(
-                ((2.0 * ll + 5.0) * (ll + 1.0) * (ll + 1.0))
-                / ((ll + 2.0) * (ll + 2.0) * (2.0 * ll + 1.0))
-            )
-            s_mm_l = a_lm * s_mm_minus_1 - b_lm * s_mm_minus_2 + ylm[l, 0]
-            s_mm_minus_2 = np.copy(s_mm_minus_1)
-            s_mm_minus_1 = np.copy(s_mm_l)
-        s_m[:] = np.copy(s_mm_l)
-    # return rescaled s_m
-    return s_m / SCALE

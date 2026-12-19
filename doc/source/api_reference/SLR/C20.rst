@@ -4,11 +4,12 @@
 
 - Reads monthly oblateness (degree 2 zonal) spherical harmonic data files from satellite laser ranging (SLR)
 
-    * RL04: ``TN-05_C20_SLR.txt``
-    * RL05: ``TN-07_C20_SLR.txt``
-    * RL06: ``TN-11_C20_SLR.txt``
     * CSR: ``C20_RL05.txt``
-    * GSFC: ``TN-14_C30_C30_GSFC_SLR.txt``
+    * CSR (RL04): ``TN-05_C20_SLR.txt``
+    * CSR (RL05): ``TN-07_C20_SLR.txt``
+    * CSR (RL06): ``TN-11_C20_SLR.txt``
+    * GSFC (RL06): ``TN-14_C30_C30_GSFC_SLR.txt``
+    * GSFC (RL07): ``TN-15_C30_C30_GSFC_SLR.txt``
 
 Calling Sequence
 ################

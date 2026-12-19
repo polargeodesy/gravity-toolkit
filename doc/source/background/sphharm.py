@@ -20,7 +20,7 @@ lmin, lmax = (1, 4)
 nrows = (lmax - lmin) + 1
 ncols = 2 * lmax + 1
 # compute associated Legendre functions
-Plm, dPlm = gravtk.associated_legendre(lmax, np.cos(theta))
+Plm, dPlm = gravtk.math.associated_legendre(lmax, np.cos(theta))
 # reshape to [l,m,lat,lon]
 Plm = Plm.reshape((lmax + 1, lmax + 1, nlat, nlon))
 

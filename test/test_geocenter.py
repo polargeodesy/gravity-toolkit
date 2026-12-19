@@ -94,7 +94,7 @@ def test_ocean_seasonal():
 # PURPOSE: test the from_harmonics class method
 def test_from_harmonics():
     rng = np.random.default_rng()
-    Ylms = gravtk.harmonics(lmax=1).zeros()
+    Ylms = gravtk.harmonics().zeros(lmax=1)
     Ylms.clm[1, 0] = rng.random()
     Ylms.clm[1, 1] = rng.random()
     Ylms.slm[1, 1] = rng.random()

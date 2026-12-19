@@ -139,7 +139,7 @@ def dealiasing_monthly_mean(
         OCEAN_MODEL = 'OMCT'
         default_center = 'EIGEN'
         default_lmax = 100
-    elif DREL in ('RL06',):
+    elif DREL in ('RL06', 'RL07'):
         # for 00, 03, 06, 09, 12, 15, 18 and 21
         nt = 8
         ATMOSPHERE = 'ECMWF'

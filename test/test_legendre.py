@@ -9,7 +9,7 @@ import gravity_toolkit as gravtk
 
 # PURPOSE: test unnormalized Legendre polynomials
 def test_unnormalized(l=3, x=[-1.0, -0.9, -0.8]):
-    obs = gravtk.legendre(l, x)
+    obs = gravtk.math.legendre(l, x)
     expected = np.array(
         [
             [-1.00000, -0.47250, -0.08000],
@@ -23,7 +23,7 @@ def test_unnormalized(l=3, x=[-1.0, -0.9, -0.8]):
 
 # PURPOSE: test fully-normalized Legendre polynomials
 def test_normalized(l=3, x=[-1.0, -0.9, -0.8]):
-    obs = gravtk.legendre(l, x, NORMALIZE=True)
+    obs = gravtk.math.legendre(l, x, NORMALIZE=True)
     expected = np.array(
         [
             [-2.64575, -1.25012, -0.21166],
@@ -37,7 +37,7 @@ def test_normalized(l=3, x=[-1.0, -0.9, -0.8]):
 
 # PURPOSE: test fully-normalized zonal Legendre polynomials
 def test_zonal(l=3, x=[-1.0, -0.9, -0.8]):
-    obs, _ = gravtk.legendre_polynomials(l, x)
+    obs, _ = gravtk.math.legendre_polynomials(l, x)
     expected = np.array(
         [
             [1.00000, 1.00000, 1.00000],
@@ -51,11 +51,11 @@ def test_zonal(l=3, x=[-1.0, -0.9, -0.8]):
 
 # PURPOSE: compare fully-normalized Legendre polynomials
 def test_plms(l=240, x=0.1):
-    obs = gravtk.legendre(l, x, NORMALIZE=True)
+    obs = gravtk.math.legendre(l, x, NORMALIZE=True)
     # calculate associated Legendre polynomials
-    holmes, _ = gravtk.plm_holmes(l, x)
-    colombo, _ = gravtk.plm_colombo(l, x)
-    mohlenkamp, _ = gravtk.plm_mohlenkamp(l, x)
+    holmes, _ = gravtk.math.plm_holmes(l, x)
+    colombo, _ = gravtk.math.plm_colombo(l, x)
+    mohlenkamp, _ = gravtk.math.plm_mohlenkamp(l, x)
     # compare Legendre polynomials
     assert np.isclose(obs, holmes[l, :]).all()
     assert np.isclose(holmes, colombo).all()

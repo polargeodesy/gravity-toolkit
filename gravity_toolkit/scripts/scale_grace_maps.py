@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 scale_grace_maps.py
-Written by Tyler Sutterley (08/2026)
+Written by Tyler Sutterley (12/2026)
 
 Reads in GRACE/GRACE-FO spherical harmonic coefficients and exports
     monthly scaled spatial fields, estimated scaling errors,
@@ -155,6 +155,7 @@ REFERENCES:
         https://doi.org/10.1029/2005GL025305
 
 UPDATE HISTORY:
+    Updated 12/2026: use functions from the math module
     Updated 08/2026: use default file logger for valid and failed program runs
         use np.einsum and Euler's formula for spherical harmonic summations
         include additional attributes to output files for CF compliance
@@ -316,7 +317,7 @@ def scale_grace_maps(
 
     # Calculating the Gaussian smoothing for radius RAD
     if RAD != 0:
-        wt = 2.0 * np.pi * gravtk.gauss_weights(RAD, LMAX)
+        wt = 2.0 * np.pi * gravtk.math.gauss_weights(RAD, LMAX)
         gw_str = f'_r{RAD:0.0f}km'
     else:
         # else = 1
@@ -582,7 +583,7 @@ def scale_grace_maps(
     # Computing plms for converting to spatial domain
     phi = np.radians(grid.lon)
     theta = np.radians(90.0 - grid.lat)
-    PLM, dPLM = gravtk.plm_holmes(LMAX, np.cos(theta))
+    PLM, dPLM = gravtk.math.plm_holmes(LMAX, np.cos(theta))
     # square of legendre polynomials truncated to order MMAX
     mm = np.arange(0, MMAX + 1)
     PLM2 = PLM[:, mm, :] ** 2

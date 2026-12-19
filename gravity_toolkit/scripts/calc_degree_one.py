@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 calc_degree_one.py
-Written by Tyler Sutterley (08/2026)
+Written by Tyler Sutterley (12/2026)
 
 Calculates degree 1 variations using GRACE coefficients of degree 2 and greater,
     and modeled ocean bottom pressure variations
@@ -176,6 +176,8 @@ REFERENCES:
         https://doi.org/10.1029/2007JB005338
 
 UPDATE HISTORY:
+    Updated 12/2026: use np.einsum to calculate I-matrix and degree 1 legendre
+        moved solve functions from degree one scripts to math module
     Updated 08/2026: use default file logger for valid and failed program runs
         moved seasonal land water degree-1 model to geocenter class
     Updated 07/2026: use np.einsum for spherical harmonic summations
@@ -267,7 +269,6 @@ from __future__ import print_function
 
 import sys
 import os
-import re
 import time
 import copy
 import shutil
@@ -277,7 +278,6 @@ import argparse
 import traceback
 import collections
 import numpy as np
-import scipy.linalg
 import gravity_toolkit as gravtk
 
 # attempt imports
@@ -539,7 +539,7 @@ def calc_degree_one(
 
     # Calculating Legendre Polynomials using Holmes and Featherstone relation
     # calculate up to degree and order of spherical harmonic expansion for SLF
-    PLM, dPLM = gravtk.plm_holmes(EXPANSION, np.cos(th))
+    PLM, dPLM = gravtk.math.plm_holmes(EXPANSION, np.cos(th))
 
     # calculate spherical harmonics of ocean function to degree 1
     # mass is equivalent to 1 cm ocean height change
@@ -557,7 +557,7 @@ def calc_degree_one(
 
     # Gaussian Smoothing (Jekeli, 1981)
     if RAD != 0:
-        wt = 2.0 * np.pi * gravtk.gauss_weights(RAD, LMAX)
+        wt = 2.0 * np.pi * gravtk.math.gauss_weights(RAD, LMAX)
         attributes['smoothing_radius'] = f'{RAD:0.0f} km'
     else:
         # else = 1
@@ -763,44 +763,17 @@ def calc_degree_one(
         'l,l,lmh->lmh', dfactor, wt, PLM[: LMAX + 1, : MMAX + 1, :]
     )
 
-    # Initializing 3x3 I-Parameter matrix
-    # (see equations 12 and 13 of Swenson et al., 2008)
-    IMAT = np.zeros((3, 3))
-    # I-Parameter matrix accounts for the fact that the GRACE data only
-    # includes spherical harmonic degrees greater than or equal to 2
-    # C10, C11, S11
-    PC10 = np.einsum('h...,p...->ph...', P10, m_phi[0, :].real)
-    PC11 = np.einsum('h...,p...->ph...', P11, m_phi[1, :].real)
-    PS11 = np.einsum('h...,p...->ph...', P11, m_phi[1, :].imag)
-    # C10: C10, C11, S11
-    IMAT[0, 0] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC10, ocean_function, PC10
-    )
-    IMAT[1, 0] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC10, ocean_function, PC11
-    )
-    IMAT[2, 0] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC10, ocean_function, PS11
-    )
-    # C11: C10, C11, S11
-    IMAT[0, 1] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC11, ocean_function, PC10
-    )
-    IMAT[1, 1] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC11, ocean_function, PC11
-    )
-    IMAT[2, 1] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC11, ocean_function, PS11
-    )
-    # S11: C10, C11, S11
-    IMAT[0, 2] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PS11, ocean_function, PC10
-    )
-    IMAT[1, 2] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PS11, ocean_function, PC11
-    )
-    IMAT[2, 2] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PS11, ocean_function, PS11
+    # Legendre Polynomials for C10, C11, S11
+    P1 = np.zeros((3, nlon, nlat))
+    P1[0] = np.einsum('h...,p...->ph...', P10, m_phi[0, :].real)
+    P1[1] = np.einsum('h...,p...->ph...', P11, m_phi[1, :].real)
+    P1[2] = np.einsum('h...,p...->ph...', P11, m_phi[1, :].imag)
+
+    # I-Parameter matrix (see equations 12 and 13 of Swenson et al., 2008)
+    # accounts for the fact that the GRACE data only includes
+    # spherical harmonic degrees greater than or equal to 2
+    IMAT = norm * np.einsum(
+        'h,iph,ph,jph->ji', int_fact, P1, ocean_function, P1
     )
 
     # get seasonal variations of an initial geocenter correction
@@ -853,15 +826,12 @@ def calc_degree_one(
         # calculate G matrix parameters through a summation of each latitude
         # summation of integration factors, Legendre polynomials,
         # (convolution of order and harmonics) and the ocean mass at t
-        G.C10[t] = norm * np.einsum(
-            'h...,ph...,ph...,ph...->...', int_fact, PC10, ocean_function, rmass
+        G1 = np.einsum(
+            'h...,iph...,ph...,ph...->i...', int_fact, P1, ocean_function, rmass
         )
-        G.C11[t] = norm * np.einsum(
-            'h...,ph...,ph...,ph...->...', int_fact, PC11, ocean_function, rmass
-        )
-        G.S11[t] = norm * np.einsum(
-            'h...,ph...,ph...,ph...->...', int_fact, PS11, ocean_function, rmass
-        )
+        G.C10[t] = norm * G1[0]
+        G.C11[t] = norm * G1[1]
+        G.S11[t] = norm * G1[2]
 
     # calculate degree one solution for each iteration (or single if not)
     while (eps > eps_max) and (n_iter < max_iter):
@@ -999,14 +969,7 @@ def calc_degree_one(
             # the G Matrix until (C10, C11, S11) converge
             # for OMCT/MPIOM: min(eustatic from land - measured ocean)
             # for ECCO: min((OBP-GAD) + eustatic from land - measured ocean)
-            if SOLVER == 'inv':
-                DMAT[:, t] = np.dot(np.linalg.inv(IMAT), (CMAT - GMAT))
-            elif SOLVER == 'lstsq':
-                DMAT[:, t] = np.linalg.lstsq(IMAT, (CMAT - GMAT), rcond=-1)[0]
-            elif SOLVER in ('gelsd', 'gelsy', 'gelss'):
-                DMAT[:, t], res, rnk, s = scipy.linalg.lstsq(
-                    IMAT, (CMAT - GMAT), lapack_driver=SOLVER
-                )
+            DMAT[:, t] = gravtk.math.solve(IMAT, (CMAT - GMAT), SOLVER)
             # save geocenter for iteration and time t after restoring fields
             iteration.C10[t, n_iter] = (
                 DMAT[0, t] / dfactor[1]
@@ -1517,7 +1480,7 @@ def print_global(fid, PROC, DREL, MODEL, AOD, GIA, SLR, S21, month):
         )
     )
     ack.append('GRACE is a joint mission of NASA (USA) and DLR (Germany)')
-    if DREL == 'RL06':
+    if DREL in ('RL06', 'RL07'):
         ack.append(
             'GRACE-FO is a joint mission of NASA (USA) and GFZ (Germany)'
         )

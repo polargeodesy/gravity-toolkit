@@ -29,6 +29,6 @@ def test_gaussian_weights():
         hw = 6371.0 * np.arccos(1.0 - np.log(2.0) / alpha)
         # calculate Gaussian weights
         # normalize to compare with outputs from recurs
-        gw = 2.0 * np.pi * gravtk.gauss_weights(hw, lmax, CUTOFF=1e-10)
+        gw = 2.0 * np.pi * gravtk.math.gauss_weights(hw, lmax, CUTOFF=1e-10)
         # check validity
         assert np.allclose(gw, table[column], atol=5e-7)

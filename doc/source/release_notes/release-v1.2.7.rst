@@ -1,12 +1,11 @@
 .. _release-v1.2.7:
 
-==================
-`Release v1.2.7`__
-==================
+================
+:release:`1.2.7`
+================
 
-* ``refactor``: use a custom logger for progress tracking `(#185) <https://github.com/polargeodesy/gravity-toolkit/pull/185>`_
-* ``refactor``: change formatting of sync program logs `(#185) <https://github.com/polargeodesy/gravity-toolkit/pull/185>`_
-* ``feat``: add logger to ``geocenter``, ``harmonics`` and ``spatial`` classes `(#185) <https://github.com/polargeodesy/gravity-toolkit/pull/185>`_
-* ``fix``: updates for typing error with numpy deprecations `(#185) <https://github.com/polargeodesy/gravity-toolkit/pull/185>`_
+* ``refactor``: use a custom logger for progress tracking :pull:`185`
+* ``refactor``: change formatting of sync program logs :pull:`185`
+* ``feat``: add logger to ``geocenter``, ``harmonics`` and ``spatial`` classes :pull:`185`
+* ``fix``: updates for typing error with numpy deprecations :pull:`185`
 
-.. __: https://github.com/polargeodesy/gravity-toolkit/releases/tag/1.2.7

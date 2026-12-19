@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 read_love_numbers.py
-Written by Tyler Sutterley (08/2026)
+Written by Tyler Sutterley (11/2026)
 
 Reads sets of load Love numbers from PREM and applies isomorphic parameters
 Linearly interpolates load Love/Shida numbers for missing degrees
@@ -56,6 +56,7 @@ REFERENCES:
         103(B12), 30205-30229, (1998)
 
 UPDATE HISTORY:
+    Updated 11/2026: can extract more data columns if provided in table
     Updated 08/2026: use upstream file logger for verbose output
     Updated 07/2026: add HTML representation of love_numbers class
     Updated 11/2024: allow reading where degree is infinite
@@ -172,13 +173,16 @@ def read_love_numbers(
 
     # dictionary of output Love/Shida numbers
     love = {}
+    mapping = {}
     # spherical harmonic degree
-    love['l'] = np.arange(LMAX + 1)
     # vertical displacement hl
     # gravitational potential kl
     # horizontal displacement ll (Shida number)
-    for n in ('hl', 'kl', 'll'):
-        love[n] = np.zeros((LMAX + 1))
+    for i, n in enumerate(COLUMNS):
+        love[n] = np.arange(LMAX + 1) if n == 'l' else np.zeros((LMAX + 1))
+        mapping[n] = i
+    # remove degree from data columns
+    index = mapping.pop('l')
     # check if needing to interpolate between degrees
     flag = np.ones((LMAX + 1), dtype=bool)
     # for each line in the file (skipping header lines)
@@ -187,7 +191,7 @@ def read_love_numbers(
         # replacing fortran double precision exponential
         love_numbers = rx.findall(file_line.replace('D', 'E'))
         # spherical harmonic degree
-        degree = love_numbers[COLUMNS.index('l')]
+        degree = love_numbers[index]
         l = _default_max_degree if (degree == 'inf') else int(degree)
         # truncate to spherical harmonic degree LMAX
         if l <= LMAX:
@@ -195,8 +199,8 @@ def read_love_numbers(
             # vertical displacement hl
             # gravitational potential kl
             # horizontal displacement ll (Shida number)
-            for n in ('hl', 'kl', 'll'):
-                love[n][l] = np.float64(love_numbers[COLUMNS.index(n)])
+            for n, col in mapping.items():
+                love[n][l] = np.float64(love_numbers[col])
             # set interpolation flag for degree
             flag[l] = False
 
@@ -207,7 +211,7 @@ def read_love_numbers(
     # if needing to linearly interpolate Love/Shida numbers
     if np.any(flag):
         # linearly interpolate following Wahr (1998)
-        for n in ('hl', 'kl', 'll'):
+        for n, col in mapping.items():
             love[n][flag] = np.interp(
                 love['l'][flag], love['l'][~flag], love[n][~flag]
             )
@@ -217,7 +221,7 @@ def read_love_numbers(
     # maximum degree of the Love/Shida numbers dataset
     for lint in range(l, LMAX + 1):
         # linearly extrapolate to maximum degree
-        for n in ('hl', 'kl', 'll'):
+        for n, col in mapping.items():
             love[n][lint] = 2.0 * love[n][lint - 1] - love[n][lint - 2]
 
     # calculate isomorphic parameters for different reference frames
@@ -240,7 +244,7 @@ def read_love_numbers(
     else:
         raise Exception(f'Invalid Reference Frame {REFERENCE}')
     # apply isomorphic parameters
-    for n in ('hl', 'kl', 'll'):
+    for n, col in mapping.items():
         love[n][1] -= alpha
 
     # return Love/Shida numbers in output format
@@ -481,7 +485,7 @@ class love_numbers(object):
         self.citation = None
         self.filename = None
 
-    def from_dict(self, d):
+    def from_dict(self, d: dict):
         """
         Convert a dict object to a ``love_numbers`` object
 
@@ -491,8 +495,12 @@ class love_numbers(object):
             dictionary object to be converted
         """
         # retrieve each Load Love/Shida Number
-        for key in ('hl', 'kl', 'll'):
-            setattr(self, key, d.get(key))
+        for key, val in d.items():
+            if key in ('hl', 'kl', 'll', 'nl', 'nk'):
+                setattr(self, key, d.get(key))
+            else:
+                logging.debug(f'Skipping column {key}')
+        # set the maximum degree of the Love number table
         self.lmax = len(self.hl) - 1
         # calculate spherical harmonic degree
         self.update_dimensions()
@@ -565,6 +573,11 @@ class love_numbers(object):
         self.hl[1] -= alpha
         self.kl[1] -= alpha
         self.ll[1] -= alpha
+        # apply to optional columns
+        if hasattr(self, 'nl'):
+            self.nl[1] -= alpha
+        if hasattr(self, 'nk'):
+            self.nk[1] -= alpha
         # set reference attribute
         self.reference = reference
         return self

@@ -33,6 +33,7 @@ dependencies = [
     "matplotlib",
     "netCDF4",
     "numpy",
+    "packaging",
     "platformdirs",
     "python-dateutil",
     "pyyaml",
@@ -137,7 +138,7 @@ map = ["cartopy", "gdal", "pyshp", "shapely"]
 "scale_grace_maps.py" = "gravity_toolkit.scripts.scale_grace_maps:main"
 
 [tool.setuptools.packages.find]
-exclude = ["test*", "run*"]
+exclude = ["doc*", "test*", "run*"]
 
 [tool.pytest.ini_options]
 minversion = "6.0"
@@ -289,6 +290,7 @@ lxml = "*"
 matplotlib-base = "*"
 netcdf4 = "*"
 numpy = "*"
+packaging = "*"
 platformdirs = "*"
 python-dateutil = "*"
 pyyaml = "*"

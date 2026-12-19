@@ -42,7 +42,7 @@ def test_sea_level():
     )
     # calculate the legendre functions using Martin Mohlenkamp's relation
     th = np.radians(90.0 - landsea.lat)
-    PLM, dPLM = gravtk.plm_mohlenkamp(LMAX, np.cos(th))
+    PLM, dPLM = gravtk.math.plm_mohlenkamp(LMAX, np.cos(th))
 
     # run pseudo-spectral sea level equation solver
     sea_level = gravtk.sea_level_equation(
