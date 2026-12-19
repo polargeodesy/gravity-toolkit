@@ -1133,7 +1133,7 @@ def solve(A, B, SOLVER='lstsq', RIDGE_LAMBDA: float = 0.0):
     RIDGE_LAMBDA: float, default 0.0
         ridge regression parameter that minimizes
         :math:`\|AX - B\|^2 + \lambda\|X\|^2`
-        
+
         A parameter of 0 is the ordinary least squares solution
 
     Returns
