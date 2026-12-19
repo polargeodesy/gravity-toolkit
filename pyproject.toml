@@ -33,6 +33,7 @@ dependencies = [
     "matplotlib",
     "netCDF4",
     "numpy",
+    "packaging",
     "platformdirs",
     "python-dateutil",
     "pyyaml",
@@ -289,6 +290,7 @@ lxml = "*"
 matplotlib-base = "*"
 netcdf4 = "*"
 numpy = "*"
+packaging = "*"
 platformdirs = "*"
 python-dateutil = "*"
 pyyaml = "*"
