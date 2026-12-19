@@ -52,8 +52,6 @@ PYTHON DEPENDENCIES:
     numpy: Scientific Computing Tools For Python
         https://numpy.org
         https://numpy.org/doc/stable/user/numpy-for-matlab-users.html
-    scipy: Scientific Tools for Python
-        https://scipy.org
     netCDF4: Python interface to the netCDF C library
         https://unidata.github.io/netcdf4-python/netCDF4/index.html
     h5py: Pythonic interface to the HDF5 binary data format.
@@ -72,6 +70,10 @@ PROGRAM DEPENDENCIES:
     utilities.py: download and management utilities for files
 
 UPDATE HISTORY:
+    Updated 12/2026: use stacked column arrays of harmonics
+        solve for the sensitivity kernels of all harmonics at once
+        fix conversion of mascon kernels when fitting geoid coefficients
+        use stacked indices when reading covariance files
     Updated 05/2023: use pathlib to define and operate on paths
     Updated 04/2023: add options for least-squares solver
     Updated 02/2023: use love numbers class with additional attributes
@@ -109,7 +111,6 @@ import pathlib
 import argparse
 import traceback
 import numpy as np
-import scipy.linalg
 import gravity_toolkit as gravtk
 
 
@@ -125,100 +126,58 @@ def info(args):
     logger.info(f'process id: {os.getpid():d}')
 
 
+# PURPOSE: indices of degree and signed order in the column array
+def _covariance_index(l, m, lookup, LMAX, LMIN=None, MMAX=None):
+    """
+    Indices of each degree and signed order (sine harmonics as negative
+    orders) within the column array, or -1 if outside the column array
+
+    Parameters
+    ----------
+    l: np.ndarray
+        spherical harmonic degree
+    m: np.ndarray
+        spherical harmonic order (negative for sine harmonics)
+    lookup: np.ndarray
+        indices of the column array for each degree and signed order + MMAX
+    LMAX: int
+        maximum spherical harmonic degree
+    LMIN: int
+        minimum spherical harmonic degree
+    MMAX: int
+        maximum spherical harmonic order
+    """
+    valid = (l >= LMIN) & (l <= LMAX) & (np.abs(m) <= MMAX)
+    indices = np.full(l.shape, -1, dtype=np.int64)
+    indices[valid] = lookup[l[valid], m[valid] + MMAX]
+    return indices
+
+
 # PURPOSE: read GIA covariance matrix file and flatten to mascon form
 def read_covariance_file(infile, LMAX, LMIN=None, MMAX=None):
-    # file parser for reading index files
-    # removes commented lines (can comment out files in the index)
-    # removes empty lines (if there are extra empty lines)
-    parser = re.compile(r'^(?!\#|\%|$)', re.VERBOSE)
-    # read covariance matrix file
+    # read covariance matrix file (removing commented lines)
+    # note clm orders are +ve and slm orders are -ve
     infile = pathlib.Path(infile).expanduser().absolute()
-    with infile.open(mode='r', encoding='utf8') as fid:
-        # read the input file, split at lines and remove all commented lines
-        contents = [i for i in fid.read().splitlines() if parser.match(i)]
-    # Calculating the number of cos and sin harmonics between LMIN and LMAX
-    # taking into account MMAX (if MMAX == LMAX then LMAX-MMAX=0)
-    n_clm = (
-        LMAX**2 - LMIN**2 + 3 * LMAX - (LMAX - MMAX) ** 2 - (LMAX - MMAX)
-    ) // 2 + 1
-    n_harm = (
-        int(LMAX**2 - LMIN**2 + 2 * LMAX - (LMAX - MMAX) ** 2 - (LMAX - MMAX))
-        + 1
+    l1, m1, l2, m2, Ylms = np.loadtxt(
+        infile, comments=('#', '%'), usecols=(0, 1, 2, 3, 4), unpack=True
     )
+    l1, m1, l2, m2 = np.array([l1, m1, l2, m2], dtype=np.int64)
+    # indices of the column array of clm/slm coefficients
+    # Order is [C(LMIN)0...CLL, S(LMIN)1...SLL]
+    l, m, cs = gravtk.harmonics.stacked_indices(LMAX, mmax=MMAX, lmin=LMIN)
+    n_harm = len(l)
+    # lookup table of indices for each degree and signed order
+    # (invalid degrees and orders are set to -1)
+    lookup = np.full((LMAX + 1, 2 * MMAX + 1), -1, dtype=np.int64)
+    lookup[l, np.where(cs == 0, m, -m) + MMAX] = np.arange(n_harm)
+
+    # indices for filling flattened covariance matrix
+    i1 = _covariance_index(l1, m1, lookup, LMAX, LMIN=LMIN, MMAX=MMAX)
+    i2 = _covariance_index(l2, m2, lookup, LMAX, LMIN=LMIN, MMAX=MMAX)
+    valid = (i1 >= 0) & (i2 >= 0)
     # flattened covariance matrix
     cov = np.zeros((n_harm, n_harm))
-    # for each line in the file
-    for line in contents:
-        # note clm orders are +ve and slm orders are -ve
-        l1, m1, l2, m2, Ylms = line.split()
-        l1, m1, l2, m2 = np.array([l1, m1, l2, m2], dtype=np.int64)
-        # indice for filling flattened covariance matrix for lm harmonics
-        if (m1 >= 0) and (l1 >= LMIN) and (l1 <= LMAX) and (m1 <= MMAX):
-            # cosine harmonics
-            i1 = (
-                m1
-                + (
-                    (l1 - 1) ** 2
-                    - LMIN**2
-                    + 3 * (l1 - 1)
-                    - np.max([l1 - MMAX - 1, 0]) ** 2
-                    - np.max([l1 - MMAX - 1, 0])
-                )
-                // 2
-                + 1
-            )
-        elif (l1 >= LMIN) and (l1 <= LMAX) and (np.abs(m1) <= MMAX):
-            # sine harmonics
-            i1 = (
-                n_clm
-                + np.abs(m1)
-                + (
-                    (l1 - 1) ** 2
-                    - LMIN**2
-                    + (l1 - 1)
-                    - np.max([l1 - MMAX - 1, 0]) ** 2
-                    - np.max([l1 - MMAX - 1, 0])
-                )
-                // 2
-            )
-        else:
-            i1 = None
-        # indice for filling flattened covariance matrix for pq harmonics
-        if (m2 >= 0) and (l2 >= LMIN) and (l2 <= LMAX) and (m2 <= MMAX):
-            # cosine harmonics
-            i2 = (
-                m2
-                + (
-                    (l2 - 1) ** 2
-                    - LMIN**2
-                    + 3 * (l2 - 1)
-                    - np.max([l2 - MMAX - 1, 0]) ** 2
-                    - np.max([l2 - MMAX - 1, 0])
-                )
-                // 2
-                + 1
-            )
-        elif (l2 >= LMIN) and (l2 <= LMAX) and (np.abs(m2) <= MMAX):
-            # sine harmonics
-            i2 = (
-                n_clm
-                + np.abs(m2)
-                + (
-                    (l2 - 1) ** 2
-                    - LMIN**2
-                    + (l2 - 1)
-                    - np.max([l2 - MMAX - 1, 0]) ** 2
-                    - np.max([l2 - MMAX - 1, 0])
-                )
-                // 2
-            )
-        else:
-            i2 = None
-        # add data to flattened covariance matrix
-        if i1 and i2:
-            cov[i1, i2] = np.float64(Ylms)
-    # free up memory
-    contents = None
+    cov[i1[valid], i2[valid]] = Ylms[valid]
     return cov
 
 
@@ -269,7 +228,7 @@ def gia_covariance_errors_caron(
 
     # Calculating the Gaussian smoothing for radius RAD
     if RAD != 0:
-        wt = 2.0 * np.pi * gravtk.gauss_weights(RAD, LMAX)
+        wt = 2.0 * np.pi * gravtk.math.gauss_weights(RAD, LMAX)
         gw_str = f'_r{RAD:0.0f}km'
     else:
         # else = 1
@@ -332,11 +291,10 @@ def gia_covariance_errors_caron(
     # clear mascon list variable
     del mascon_list
 
-    # Calculating the number of cos and sin harmonics between LMIN and LMAX
-    # taking into account MMAX (if MMAX == LMAX then LMAX-MMAX=0)
-    n_harm = np.int64(
-        LMAX**2 - LMIN**2 + 2 * LMAX + 1 - (LMAX - MMAX) ** 2 - (LMAX - MMAX)
-    )
+    # Creating column arrays of clm/slm coefficients
+    # Order is [C(LMIN)0...CLL, S(LMIN)1...SLL]
+    l, _, _ = gravtk.harmonics.stacked_indices(LMAX, mmax=MMAX, lmin=LMIN)
+    n_harm = len(l)
 
     # read Caron et al. (2018) GIA covariance matrix files
     # list containing files to read based on spherical harmonic degree range
@@ -358,89 +316,35 @@ def gia_covariance_errors_caron(
     # GIA title string for covariance-derived errors
     gia_str = '_Caron_Error'
 
-    # Initialing harmonics for least squares fitting
-    # mascon kernel
-    M_lm = np.zeros((n_harm, n_mas))
-    # mascon kernel converted to output unit
-    MA_lm = np.zeros((n_harm, n_mas))
-    # sensitivity kernel
-    A_lm = np.zeros((n_harm, n_mas))
-    # Initializing conversion factors
-    # factor for converting to smoothed coefficients of mass
-    fact = np.zeros((n_harm))
-    # smoothing factor
-    wt_lm = np.zeros((n_harm))
-    # total mascon error from covariance matrix
-    M_err = np.zeros((n_mas))
-
-    # ii is a counter variable for building the mascon column array
-    ii = 0
-    # Creating column array of clm/slm coefficients
-    # Order is [C00...C6060,S11...S6060]
-    # Calculating factor to convert geoid spherical harmonic coefficients
-    # to coefficients of mass (Wahr, 1998)
-    coeff = rho_e * rad_e / 3.0
-    # Switching between Cosine and Sine Stokes
-    for cs, csharm in enumerate(['clm', 'slm']):
-        # copy cosine and sin harmonics
-        mascon_harm = getattr(mascon_Ylms, csharm)
-        # for each spherical harmonic degree
-        # +1 to include LMAX
-        for l in range(LMIN, LMAX + 1):
-            # for each spherical harmonic order
-            # Sine Stokes for (m=0) = 0
-            mn = np.min([MMAX, l])
-            # +1 to include l or MMAX (whichever is smaller)
-            for m in range(cs, mn + 1):
-                # Mascon Spherical Harmonics
-                M_lm[ii, :] = np.copy(mascon_harm[l, m, :])
-                # degree dependent factor to convert to mass
-                fact[ii] = (2.0 * l + 1.0) / (1.0 + LOVE.kl[l])
-                # degree dependent smoothing
-                wt_lm[ii] = np.copy(wt[l])
-                # add 1 to counter
-                ii += 1
+    # Mascon Spherical Harmonics
+    M_lm = mascon_Ylms.stack(lmin=LMIN, lmax=LMAX, mmax=MMAX)
+    # degree dependent factor to convert to mass
+    fact = (2.0 * l + 1.0) / (1.0 + LOVE.kl[l])
+    # degree dependent smoothing
+    wt_lm = wt[l]
 
     # Converting mascon coefficients to fit method
     if FIT_METHOD == 1:
         # Fitting Sensitivity Kernel as mass coefficients
-        # converting M_lm to mass coefficients of the kernel
-        for i in range(n_harm):
-            MA_lm[i, :] = M_lm[i, :] * wt_lm[i] * fact[i]
         fit_factor = wt_lm * fact
     elif FIT_METHOD == 2:
         # Fitting Sensitivity Kernel as geoid coefficients
-        for i in range(n_harm):
-            MA_lm[:, :] = M_lm[i, :] * wt_lm[i]
-        fit_factor = wt_lm * np.ones((n_harm))
+        fit_factor = np.copy(wt_lm)
+    # mascon kernel converted to output unit
+    # (h: harmonic, k: mascon)
+    MA_lm = np.einsum('h,hk->hk', fit_factor, M_lm)
 
     # Fitting the sensitivity kernel from the input kernel
-    for i in range(n_harm):
-        # setting kern_i equal to 1 for d/o
-        kern_i = np.zeros((n_harm))
-        # converting to mass coefficients if specified
-        kern_i[i] = 1.0 * fit_factor[i]
-        # spherical harmonics solution for the
-        # mascon sensitivity kernels
-        if SOLVER == 'inv':
-            kern_lm = np.dot(np.linalg.inv(MA_lm), kern_i)
-        elif SOLVER == 'lstsq':
-            kern_lm = np.linalg.lstsq(MA_lm, kern_i, rcond=-1)[0]
-        elif SOLVER in ('gelsd', 'gelsy', 'gelss'):
-            kern_lm, res, rnk, s = scipy.linalg.lstsq(
-                MA_lm, kern_i, lapack_driver=SOLVER
-            )
-        # calculate the sensitivity kernel for each mascon
-        for k in range(n_mas):
-            A_lm[i, k] = kern_lm[k] * area_tot[k]
+    # solving for all harmonics at once (each column is a harmonic
+    # set to 1 and converted to mass coefficients if specified)
+    # kern_lm is (mascon, harmonic)
+    kern_lm = gravtk.math.solve(MA_lm, np.diag(fit_factor), SOLVER=SOLVER)
+    # calculate the sensitivity kernel for each mascon
+    A_lm = np.einsum('kh,k->hk', kern_lm, area_tot)
 
-    # calculate total error for each kernel
-    # for each spherical harmonic lm (order is [C00...Clm,S11...Slm])
-    for i in range(n_harm):
-        # for each spherical harmonic pq (order is [C00...Cpq,S11...Spq])
-        for j in range(n_harm):
-            # add to total mascon errors
-            M_err[:] += A_lm[i, :] * A_lm[j, :] * gia_cov[i, j]
+    # calculate total error for each kernel from the covariance matrix
+    # (order is [C(LMIN)0...CLL, S(LMIN)1...SLL] for both h and j)
+    M_err = np.einsum('hk,hj,jk->k', A_lm, gia_cov, A_lm)
 
     # for each mascon
     for k in range(n_mas):

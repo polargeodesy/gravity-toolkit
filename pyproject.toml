@@ -182,7 +182,7 @@ map = ["cartopy", "gdal", "pyshp", "shapely"]
 "upload_to_figshare.py" = "gravity_toolkit.scripts.upload_to_figshare:main"
 
 [tool.setuptools.packages.find]
-exclude = ["test*", "run*"]
+exclude = ["doc*", "test*", "run*"]
 
 [tool.pytest.ini_options]
 minversion = "6.0"

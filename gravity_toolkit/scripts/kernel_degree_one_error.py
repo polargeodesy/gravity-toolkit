@@ -1,10 +1,15 @@
 #!/usr/bin/env python
 """
 kernel_degree_one_error.py
-Written by Tyler Sutterley (06/2024)
+Written by Tyler Sutterley (12/2026)
 
 Calculates degree 1 errors using GRACE coefficients of degree 2 and greater,
     and ocean bottom pressure variations from OMCT/MPIOM
+
+Propagates independent spherical harmonic uncertainties through the degree
+    one sensitivity kernel calculated with kernel_degree_one.py:
+
+    sigma_D[d]^2 = sum_k K[k,d]^2 var[k]
 
 Relation between Geocenter Motion in mm and Normalized Geoid Coefficients
     X = sqrt(3)*a*C11
@@ -84,7 +89,17 @@ COMMAND LINE OPTIONS:
         HDF5
     --mean-file X: GRACE/GRACE-FO mean file to remove from the harmonic data
     --mean-format X: Input data format for GRACE/GRACE-FO mean file
+    --error-file X: Additional error files to include in total uncertainty
+    --ocean-error-file X: Ocean model degree one error files to include
+        in total uncertainty (for ocean models other than OMCT/MPIOM)
+    --error-type X: Method of combining the uncertainty sources
+        RMS: add the uncertainties in quadrature (independent sources)
+        sum: add the uncertainties linearly (correlated sources)
+    --distribution X: Distribution of the spherical harmonic uncertainties
+        normal: uncertainties are one standard deviation
+        uniform: uncertainties are half-widths of a uniform distribution
     --fingerprint: Redistribute land-water flux using sea level fingerprints
+    --iterative: Use the kernel for converged iterative degree one solutions
     --log: Output log of files created for each job
     -V, --verbose: Verbose output of processing run
     -M X, --mode X: Permissions mode of the files created
@@ -108,7 +123,7 @@ PROGRAM DEPENDENCIES:
         Includes degree 1 with with Swenson values (if specified)
         Replaces low-degree harmonics with SLR values (if specified)
     read_love_numbers.py: reads Load Love Numbers from Han and Wahr (1995)
-    gauss_weights.py: Computes the Gaussian weights as a function of degree
+    kernel_degree_one.py: calculates the degree one sensitivity kernel
     time_series.smooth.py: smoothes a time-series using a Loess-type algorithm
     harmonics.py: class for processing GRACE/GRACE-FO spherical harmonic data
     destripe_harmonics.py: calculates the decorrelation (destriping) filter
@@ -132,6 +147,11 @@ REFERENCES:
         https://doi.org/10.1029/2005GL025305
 
 UPDATE HISTORY:
+    Updated 12/2026: propagate uncertainties through the sensitivity kernel
+        fixes propagation formula and double smoothing of the uncertainties
+        add options for iterative solutions and uncertainty distributions
+        add command line option for combining the uncertainty sources
+        add option for ocean model degree one uncertainties
     Updated 06/2024: use wrapper to importlib for optional dependencies
     Updated 10/2023: generalize mission variable to be GRACE/GRACE-FO
     Updated 05/2023: use pathlib to define and operate on paths
@@ -149,7 +169,7 @@ UPDATE HISTORY:
     Written 11/2021
 """
 
-from __future__ import print_function
+from __future__ import annotations
 
 import sys
 import os
@@ -160,6 +180,11 @@ import argparse
 import traceback
 import numpy as np
 import gravity_toolkit as gravtk
+from gravity_toolkit.scripts.kernel_degree_one import (
+    land_kernel,
+    ocean_kernel,
+    read_kernel,
+)
 
 # attempt imports
 netCDF4 = gravtk.utilities.import_dependency('netCDF4')
@@ -175,6 +200,139 @@ def info(args):
     if hasattr(os, 'getppid'):
         logger.info(f'parent process: {os.getppid():d}')
     logger.info(f'process id: {os.getpid():d}')
+
+
+# PURPOSE: scale variances for the distribution and temporal mean
+def _scale_variance(var, DISTRIBUTION: str = 'normal', N: int | None = None):
+    """
+    Scales variances for the uncertainty distribution and for removing
+    the temporal mean of each realization
+
+    Parameters
+    ----------
+    var: np.ndarray
+        variances
+    DISTRIBUTION: str, default 'normal'
+        How the uncertainties are interpreted (``'normal'`` or ``'uniform'``)
+    N: int or NoneType, default None
+        Number of months if each realization is demeaned in time
+
+    Returns
+    -------
+    var: np.ndarray
+        scaled variances
+    """
+    if DISTRIBUTION == 'uniform':
+        var = var / 3.0
+    elif DISTRIBUTION != 'normal':
+        raise ValueError(f'Unknown distribution {DISTRIBUTION}')
+    if N is not None:
+        var = var * (1.0 - 1.0 / N)
+    return var
+
+
+# PURPOSE: propagate harmonic uncertainties through the kernel
+def propagate_degree_one(
+    error_Ylms,
+    kernel: dict,
+    ITERATIVE: bool = False,
+    DISTRIBUTION: str = 'normal',
+    N: int | None = None,
+):
+    """
+    Propagates independent spherical harmonic uncertainties into
+    uncertainties of the degree one coefficients
+
+        sigma_D[d]^2 = sum_k K[k,d]^2 var[k]
+
+    Parameters
+    ----------
+    error_Ylms: gravity_toolkit.harmonics or list
+        Spherical harmonic uncertainties
+    kernel: dict
+        Kernel parameters from ``read_kernel``
+    ITERATIVE: bool, default False
+        Use the kernel for a converged iterative solution
+    DISTRIBUTION: str, default 'normal'
+        How the uncertainties are interpreted
+
+            - ``'normal'``: one standard deviation
+            - ``'uniform'``: half-width of a uniform distribution
+    N: int or NoneType, default None
+        Number of months if each realization is demeaned in time, with
+        independent errors each month (scales variance by 1 - 1/N)
+
+    Returns
+    -------
+    ERROR: gravity_toolkit.geocenter
+        degree one uncertainties (fully-normalized)
+    """
+    # verify that spherical harmonics in a list (or tuple)
+    if not isinstance(error_Ylms, (list, tuple)):
+        error_Ylms = [error_Ylms]
+    # total variance of each harmonic from independent sources
+    LMAX = int(np.max(kernel['l']))
+    MMAX = int(np.max(kernel['m']))
+    var = np.zeros(len(kernel['l']))
+    # add spherical harmonic variances and verify shape
+    for eYlms in error_Ylms:
+        var += np.squeeze(eYlms.stack(lmin=1, lmax=LMAX, mmax=MMAX)) ** 2
+    var = _scale_variance(var, DISTRIBUTION=DISTRIBUTION, N=N)
+    K = land_kernel(kernel, ITERATIVE=ITERATIVE)
+    sigma = np.sqrt(np.einsum('kd,k->d', np.power(K, 2), var))
+    d = dict(C10=sigma[0], C11=sigma[1], S11=sigma[2])
+    ERROR = gravtk.geocenter().from_dict(d)
+    return ERROR
+
+
+# PURPOSE: propagate ocean model degree one uncertainties
+def propagate_ocean_degree_one(
+    error_Ylms,
+    kernel: dict,
+    ITERATIVE: bool = False,
+    DISTRIBUTION: str = 'normal',
+    N: int | None = None,
+):
+    """
+    Propagates independent uncertainties in the degree one coefficients of
+    an ocean bottom pressure model (OBP - GAD) into uncertainties of the
+    degree one coefficients
+
+        sigma_D[d]^2 = sum_j S[d,j]^2 var[j]
+
+    The ocean model degree one enters the eustatic term of the inversion
+
+    Parameters
+    ----------
+    error_Ylms: gravity_toolkit.geocenter or list
+        Spherical harmonic uncertainties of the ocean model
+    kernel: dict
+        Kernel parameters from ``read_kernel``
+    ITERATIVE: bool, default False
+        Use the sensitivity for a converged iterative solution
+    DISTRIBUTION: str, default 'normal'
+        How the uncertainties are interpreted (``'normal'`` or ``'uniform'``)
+    N: int or NoneType, default None
+        Number of months if each realization is demeaned in time, with
+        independent errors each month (scales variance by 1 - 1/N)
+
+    Returns
+    -------
+    ERROR: gravity_toolkit.geocenter
+        degree one uncertainties (fully-normalized)
+    """
+    if not isinstance(error_Ylms, (list, tuple)):
+        error_Ylms = [error_Ylms]
+    # total variance of each degree one coefficient from independent sources
+    var = np.zeros((3))
+    for eYlms in error_Ylms:
+        var += np.squeeze(np.array([eYlms.C10, eYlms.C11, eYlms.S11])) ** 2
+    var = _scale_variance(var, DISTRIBUTION=DISTRIBUTION, N=N)
+    S = ocean_kernel(kernel, ITERATIVE=ITERATIVE)
+    sigma = np.sqrt(np.einsum('dj,j->d', np.power(S, 2), var))
+    d = dict(C10=sigma[0], C11=sigma[1], S11=sigma[2])
+    ERROR = gravtk.geocenter().from_dict(d)
+    return ERROR
 
 
 # PURPOSE: calculate the uncertainty in the geocenter time-series
@@ -203,9 +361,12 @@ def kernel_degree_one_error(
     MEAN_FILE=None,
     MEANFORM=None,
     ERROR_FILES=[],
+    OCEAN_ERROR_FILES=[],
     FINGERPRINT=False,
+    ITERATIVE=False,
     EXPANSION=None,
     ERROR_TYPE='RMS',
+    DISTRIBUTION='normal',
     MODE=0o775,
 ):
     # get logger
@@ -235,8 +396,8 @@ def kernel_degree_one_error(
     atm_str = '_wATM' if ATM else ''
     # ocean model string
     model_str = 'MPIOM' if (DREL == 'RL06') else 'OMCT'
-    # output flag for using sea level fingerprints
-    slf_str = '_SLF' if FINGERPRINT else ''
+    # output flag for using iterative solutions
+    iter_str = '_iter' if ITERATIVE else ''
     # output flag for low-degree harmonic replacements
     if SLR_21 in ('CSR', 'GFZ', 'GSFC'):
         C21_str = f'_w{SLR_21}_21'
@@ -269,31 +430,23 @@ def kernel_degree_one_error(
 
     # read load love numbers
     LOVE = gravtk.load_love_numbers(
-        EXPANSION, LOVE_NUMBERS=LOVE_NUMBERS, REFERENCE='CF', FORMAT='class'
+        EXPANSION or LMAX,
+        LOVE_NUMBERS=LOVE_NUMBERS,
+        REFERENCE='CF',
+        FORMAT='class',
     )
     # set gravitational load love number to a specific value
     if LOVE_K1:
         LOVE.kl[1] = np.copy(LOVE_K1)
-    # minimum spherical harmonic degree
-    LMIN = 1
     # maximum spherical harmonic order
     if not MMAX:
         MMAX = np.copy(LMAX)
-
     # Gaussian Smoothing (Jekeli, 1981)
     if RAD != 0:
-        wt = 2.0 * np.pi * gravtk.gauss_weights(RAD, LMAX)
         gw_str = f'_r{RAD:0.0f}km'
     else:
         # else = 1
-        wt = np.ones((LMAX + 1))
         gw_str = ''
-
-    # Calculating the number of cos and sin harmonics between LMIN and LMAX
-    # taking into account MMAX (if MMAX == LMAX then LMAX-MMAX=0)
-    n_harm = np.int64(
-        LMAX**2 - LMIN**2 + 2 * LMAX + 1 - (LMAX - MMAX) ** 2 - (LMAX - MMAX)
-    )
 
     # reading GRACE months for input date range
     # replacing low-degree harmonics with SLR values if specified
@@ -348,27 +501,21 @@ def kernel_degree_one_error(
     # number of months considered
     n_files = len(GSM_Ylms.month)
 
-    # read atmospheric jump corrections from Fagiolini et al. (2015)
-    ATM_Ylms = GSM_Ylms.zeros_like()
-    ATM_Ylms.time[:] = np.copy(GSM_Ylms.time)
-    ATM_Ylms.month[:] = np.copy(GSM_Ylms.month)
-    if ATM:
-        atm_corr = gravtk.read_ecmwf_corrections(base_dir, LMAX, ATM_Ylms.month)
-        ATM_Ylms.clm[:, :, :] = np.copy(atm_corr['clm'])
-        ATM_Ylms.slm[:, :, :] = np.copy(atm_corr['slm'])
-        # removing the mean of the atmospheric jump correction coefficients
-        ATM_Ylms.mean(apply=True)
-    # truncate to degree and order LMAX/MMAX
-    ATM_Ylms = ATM_Ylms.truncate(lmax=LMAX, mmax=MMAX)
-
-    # input spherical harmonic datafiles to be used in monte carlo
+    # input spherical harmonic datafiles
     error_Ylms = []
-    # for each file to be removed
+    # for each spherical harmonic error file
     for ERROR_FILE in ERROR_FILES:
         # file in ascii, netCDF4 or HDF5 formats
         Ylms = gravtk.harmonics().from_file(ERROR_FILE, format=DATAFORM)
         # truncate to degree and order and append to list
         error_Ylms.append(Ylms.truncate(lmax=LMAX, mmax=MMAX))
+    # input ocean model degree one uncertainties
+    ocean_Ylms = []
+    for OCEAN_ERROR_FILE in OCEAN_ERROR_FILES:
+        # file in ascii, netCDF4 or HDF5 formats
+        Ylms = gravtk.harmonics().from_file(OCEAN_ERROR_FILE, format=DATAFORM)
+        # truncate to degree one and append to list
+        ocean_Ylms.append(gravtk.geocenter.from_harmonics(Ylms))
 
     # calculating GRACE/GRACE-FO error (Wahr et al. 2006)
     # output GRACE error file (for both LMAX==MMAX and LMAX != MMAX cases)
@@ -445,74 +592,81 @@ def kernel_degree_one_error(
         delta_Ylms = delta_Ylms.truncate(lmax=LMAX, mmax=MMAX)
         tsmth = np.squeeze(delta_Ylms.time)
         nsmth = np.int64(delta_Ylms.month)
+    # append delta harmonics to list
+    error_Ylms.append(delta_Ylms)
 
-    # read covariance file with all descriptor flags
-    args = ('COV', LMAX, order_str, gw_str, slf_str, 'nc')
+    # read degree one sensitivity kernel with all descriptor flags
+    args = ('KERNEL', LMAX, order_str, gw_str, slf_str, 'nc')
     FILE = DIRECTORY.joinpath('{0}_L{1:d}{2}{3}{4}.{5}'.format(*args))
-    COV = {}
-    # opening netCDF covariance file for reading
-    with netCDF4.Dataset(FILE, mode='r') as fileID:
-        # copy each netCDF variables
-        for key, val in fileID.variables.items():
-            COV[key] = val[:].copy()
+    kernel = read_kernel(FILE)
+    # check that the kernel was calculated with the same love number
+    if (kernel['kl'] is not None) and not np.isclose(kernel['kl'], LOVE.kl[1]):
+        logger.warning(
+            f'Kernel k1 ({kernel["kl"]}) differs from k1 ({LOVE.kl[1]})'
+        )
 
-    # calculate total uncertainty
+    # propagate uncertainties into the degree one coefficients
     if ERROR_TYPE == 'RMS':
-        # add all the uncertainties in quadrature
-        Ylms = delta_Ylms.power(2)
-        for eYlms in error_Ylms:
-            Ylms.add(eYlms.power(2))
-        # calculate the RMS and then smooth harmonics
-        Ylms = Ylms.power(0.5).convolve(wt)
-    else:
-        # add all the uncertainties
-        Ylms = delta_Ylms.copy()
+        # add all the uncertainties in quadrature (independent sources)
+        DEG1 = propagate_degree_one(
+            error_Ylms,
+            kernel,
+            ITERATIVE=ITERATIVE,
+            DISTRIBUTION=DISTRIBUTION,
+        )
+    elif ERROR_TYPE == 'sum':
+        # add all the uncertainties linearly (correlated sources)
+        Ylms = error_Ylms[0].zeros_like()
         for eYlms in error_Ylms:
             Ylms.add(eYlms)
-        # smooth harmonics
-        Ylms = Ylms.convolve(wt)
-
-    # Creating column array of clm/slm coefficients
-    # Order is [C00...C6060,S11...S6060]
-    # Switching between Cosine and Sine Stokes
-    YLM = np.zeros((n_harm))
-
-    # ii is a counter variable for building the column array
-    ii = 0
-    for cs, csharm in enumerate(['clm', 'slm']):
-        # get harmonics
-        temp = getattr(Ylms, csharm)
-        # for each spherical harmonic degree
-        # +1 to include LMAX
-        for l in range(LMIN, LMAX + 1):
-            # for each spherical harmonic order
-            # Sine Stokes for (m=0) = 0
-            mm = np.min([MMAX, l])
-            # +1 to include l or MMAX (whichever is smaller)
-            for m in range(cs, mm + 1):
-                # cosine and sine harmonics
-                YLM[ii] = temp[l, m]
-                # add 1 to counter
-                ii += 1
-
-    # output geocenter errors
-    DEG1 = gravtk.geocenter()
-    # create a meshgrid for multiplying each harmonic
-    rows, cols = np.meshgrid(YLM, YLM)
-    # reduce to unique harmonic pairs
-    ii, jj = np.tril_indices(n_harm)
-    # for each geocenter coefficient
-    for d, gc in enumerate(['C10', 'C11', 'S11']):
-        tmp = np.sum(
-            rows[ii, jj] * cols[ii, jj] * COV['covariance'][ii, jj, d] ** 2
+        DEG1 = propagate_degree_one(
+            Ylms,
+            kernel,
+            ITERATIVE=ITERATIVE,
+            DISTRIBUTION=DISTRIBUTION,
         )
-        setattr(DEG1, gc, np.sqrt(tmp))
+    else:
+        raise ValueError(f'Unknown error type {ERROR_TYPE}')
+
+    # propagate ocean model uncertainties into the degree one coefficients
+    # (these enter the eustatic term rather than the GRACE/GRACE-FO data)
+    if ocean_Ylms and ERROR_TYPE == 'RMS':
+        OCEAN = propagate_ocean_degree_one(
+            ocean_Ylms,
+            kernel,
+            ITERATIVE=ITERATIVE,
+            DISTRIBUTION=DISTRIBUTION,
+        )
+        # calculate total uncertainty in quadrature
+        DEG1 = (DEG1.power(2) + OCEAN.power(2)).power(0.5)
+    elif ocean_Ylms and ERROR_TYPE == 'sum':
+        OBP = ocean_Ylms[0].zeros_like()
+        for eYlms in ocean_Ylms:
+            OBP.add(eYlms)
+        OCEAN = propagate_ocean_degree_one(
+            OBP,
+            kernel,
+            ITERATIVE=ITERATIVE,
+            DISTRIBUTION=DISTRIBUTION,
+        )
+        # calculate total uncertainty
+        DEG1 = DEG1 + OCEAN
 
     # output degree 1 coefficient errors
-    file_format = '{0}_{1}_{2}{3}{4}{5}{6}.{7}'
+    file_format = '{0}_{1}_{2}{3}{4}{5}{6}{7}.{8}'
     output_format = '{0:11.4f}{1:14.6e}{2:14.6e}{3:14.6e} {4:03d}\n'
     # local version with all descriptor flags
-    a1 = (PROC, DREL, model_str, slf_str, slr_str, delta_str, ds_str, 'txt')
+    a1 = (
+        PROC,
+        DREL,
+        model_str,
+        slf_str,
+        iter_str,
+        slr_str,
+        delta_str,
+        ds_str,
+        'txt',
+    )
     FILE1 = DIRECTORY.joinpath(file_format.format(*a1))
     fid1 = FILE1.open(mode='w', encoding='utf8')
     logger.info(str(FILE1))
@@ -1019,12 +1173,43 @@ def arguments():
         default=[],
         help='Additional error files to include in total uncertainty',
     )
+    # ocean model degree one error files to include
+    parser.add_argument(
+        '--ocean-error-file',
+        type=pathlib.Path,
+        nargs='+',
+        default=[],
+        help='Ocean model degree one error files to include in total uncertainty',
+    )
+    # method of combining the uncertainty sources
+    parser.add_argument(
+        '--error-type',
+        type=str,
+        default='RMS',
+        choices=['RMS', 'sum'],
+        help='Method of combining the uncertainty sources',
+    )
+    # distribution of the spherical harmonic uncertainties
+    parser.add_argument(
+        '--distribution',
+        type=str,
+        default='normal',
+        choices=['normal', 'uniform'],
+        help='Distribution of the spherical harmonic uncertainties',
+    )
     # run with sea level fingerprints
     parser.add_argument(
         '--fingerprint',
         default=False,
         action='store_true',
         help='Redistribute land-water flux using sea level fingerprints',
+    )
+    # use kernel for iterative solutions
+    parser.add_argument(
+        '--iterative',
+        default=False,
+        action='store_true',
+        help='Use the kernel for converged iterative degree one solutions',
     )
     # Output log file for each job in forms
     # validrun_2002-04-01T00:00:00_PID-00000.log
@@ -1096,7 +1281,11 @@ def main():
             MEAN_FILE=args.mean_file,
             MEANFORM=args.mean_format,
             ERROR_FILES=args.error_file,
+            OCEAN_ERROR_FILES=args.ocean_error_file,
             FINGERPRINT=args.fingerprint,
+            ITERATIVE=args.iterative,
+            ERROR_TYPE=args.error_type,
+            DISTRIBUTION=args.distribution,
             MODE=args.mode,
         )
     except Exception as exc:

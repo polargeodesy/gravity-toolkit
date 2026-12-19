@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 calc_mascon.py
-Written by Tyler Sutterley (08/2026)
+Written by Tyler Sutterley (12/2026)
 
 Calculates a time-series of regional mass anomalies through a least-squares
     mascon procedure from GRACE/GRACE-FO time-variable gravity data
@@ -118,8 +118,6 @@ PYTHON DEPENDENCIES:
     numpy: Scientific Computing Tools For Python
         https://numpy.org
         https://numpy.org/doc/stable/user/numpy-for-matlab-users.html
-    scipy: Scientific Tools for Python
-        https://scipy.org
     dateutil: powerful extensions to datetime
         https://dateutil.readthedocs.io/en/stable/
     netCDF4: Python interface to the netCDF C library
@@ -166,6 +164,10 @@ REFERENCES:
         https://doi.org/10.1029/2005GL025305
 
 UPDATE HISTORY:
+    Updated 12/2026: use stacked column arrays of harmonics
+        solve for the sensitivity kernels of all harmonics at once
+        fix conversion of mascon kernels when fitting geoid coefficients
+        moved solve functions from mascon scripts to math module
     Updated 08/2026: use default file logger for valid and failed program runs
     Updated 05/2023: use pathlib to define and operate on paths
     Updated 04/2023: add options for least-squares solver
@@ -260,7 +262,6 @@ import pathlib
 import argparse
 import traceback
 import numpy as np
-import scipy.linalg
 import gravity_toolkit as gravtk
 
 
@@ -362,7 +363,7 @@ def calc_mascon(
 
     # Calculating the Gaussian smoothing for radius RAD
     if RAD != 0:
-        wt = 2.0 * np.pi * gravtk.gauss_weights(RAD, LMAX)
+        wt = 2.0 * np.pi * gravtk.math.gauss_weights(RAD, LMAX)
         gw_str = f'_r{RAD:0.0f}km'
     else:
         # else = 1
@@ -428,9 +429,6 @@ def calc_mascon(
     GRACE_Ylms.directory = (
         pathlib.Path(Ylms['directory']).expanduser().absolute()
     )
-    # date information of GRACE/GRACE-FO coefficients
-    n_files = len(GRACE_Ylms.time)
-
     # input GIA spherical harmonic datafiles
     GIA_Ylms_rate = gravtk.gia(lmax=LMAX).from_GIA(GIA_FILE, GIA=GIA, mmax=MMAX)
     gia_str = f'_{GIA_Ylms_rate.title}' if GIA else ''
@@ -634,113 +632,56 @@ def calc_mascon(
         tsmth = np.squeeze(delta_Ylms.time)
         nsmth = np.int64(delta_Ylms.month)
 
-    # Calculating the number of cos and sin harmonics between LMIN and LMAX
-    # taking into account MMAX (if MMAX == LMAX then LMAX-MMAX=0)
-    n_harm = np.int64(
-        LMAX**2 - LMIN**2 + 2 * LMAX + 1 - (LMAX - MMAX) ** 2 - (LMAX - MMAX)
+    # Creating column arrays of clm/slm coefficients
+    # Order is [C(LMIN)0...CLL, S(LMIN)1...SLL]
+    l, m, cs = gravtk.harmonics.stacked_indices(LMAX, mmax=MMAX, lmin=LMIN)
+    kwds = dict(lmin=LMIN, lmax=LMAX, mmax=MMAX)
+    # Mascon Spherical Harmonics
+    M_lm = mascon_Ylms.stack(**kwds)
+    # GRACE Spherical Harmonics
+    # Correcting GRACE Harmonics for GIA and Removed Terms
+    Y_lm = (
+        GRACE_Ylms.stack(**kwds)
+        - GIA_Ylms.stack(**kwds)
+        - remove_Ylms.stack(**kwds)
+        - construct_Ylms.stack(**kwds)
     )
-
-    # Initialing harmonics for least squares fitting
-    # mascon kernel
-    M_lm = np.zeros((n_harm, n_mas))
-    # mascon kernel converted to output unit
-    MA_lm = np.zeros((n_harm, n_mas))
-    # corrected clm and slm
-    Y_lm = np.zeros((n_harm, n_files))
-    # sensitivity kernel
-    A_lm = np.zeros((n_harm, n_mas))
-    # Satellite error harmonics
-    delta_lm = np.zeros((n_harm))
-    # Initializing output Mascon time-series
-    mascon = np.zeros((n_mas, n_files))
-    # Mascon satellite error component
-    M_delta = np.zeros((n_mas))
-    # Initializing conversion factors
-    # factor for converting to coefficients of mass
-    fact = np.zeros((n_harm))
-    # smoothing factor
-    wt_lm = np.zeros((n_harm))
-
-    # ii is a counter variable for building the mascon column array
-    ii = 0
-    # Creating column array of clm/slm coefficients
-    # Order is [C00...C6060,S11...S6060]
-    # Switching between Cosine and Sine Stokes
-    for cs, csharm in enumerate(['clm', 'slm']):
-        # copy cosine and sin harmonics
-        mascon_harm = getattr(mascon_Ylms, csharm)
-        grace_harm = getattr(GRACE_Ylms, csharm)
-        GIA_harm = getattr(GIA_Ylms, csharm)
-        remove_harm = getattr(remove_Ylms, csharm)
-        construct_harm = getattr(construct_Ylms, csharm)
-        delta_harm = getattr(delta_Ylms, csharm)
-        # for each spherical harmonic degree
-        # +1 to include LMAX
-        for l in range(LMIN, LMAX + 1):
-            # for each spherical harmonic order
-            # Sine Stokes for (m=0) = 0
-            mm = np.min([MMAX, l])
-            # +1 to include l or MMAX (whichever is smaller)
-            for m in range(cs, mm + 1):
-                # Mascon Spherical Harmonics
-                M_lm[ii, :] = np.copy(mascon_harm[l, m, :])
-                # GRACE Spherical Harmonics
-                # Correcting GRACE Harmonics for GIA and Removed Terms
-                Y_lm[ii, :] = (
-                    grace_harm[l, m, :]
-                    - GIA_harm[l, m, :]
-                    - remove_harm[l, m, :]
-                    - construct_harm[l, m, :]
-                )
-                # GRACE delta spherical harmonics
-                delta_lm[ii] = np.copy(delta_harm[l, m])
-                # degree dependent factor to convert to mass
-                fact[ii] = (2.0 * l + 1.0) / (1.0 + LOVE.kl[l])
-                # degree dependent smoothing
-                wt_lm[ii] = np.copy(wt[l])
-                # add 1 to counter
-                ii += 1
+    # GRACE delta spherical harmonics
+    delta_lm = np.squeeze(delta_Ylms.stack(**kwds))
+    # degree dependent factor to convert to mass
+    fact = (2.0 * l + 1.0) / (1.0 + LOVE.kl[l])
+    # degree dependent smoothing
+    wt_lm = wt[l]
 
     # Converting mascon coefficients to fit method
     if FIT_METHOD == 1:
         # Fitting Sensitivity Kernel as mass coefficients
-        # converting M_lm to mass coefficients of the kernel
-        for i in range(n_harm):
-            MA_lm[i, :] = M_lm[i, :] * wt_lm[i] * fact[i]
         fit_factor = wt_lm * fact
     elif FIT_METHOD == 2:
         # Fitting Sensitivity Kernel as geoid coefficients
-        for i in range(n_harm):
-            MA_lm[:, :] = M_lm[i, :] * wt_lm[i]
-        fit_factor = wt_lm * np.ones((n_harm))
+        fit_factor = np.copy(wt_lm)
+    # mascon kernel converted to output unit
+    # (h: harmonic, k: mascon, t: time)
+    MA_lm = np.einsum('h,hk->hk', fit_factor, M_lm)
 
     # Fitting the sensitivity kernel from the input kernel
-    for i in range(n_harm):
-        # setting kern_i equal to 1 for d/o
-        kern_i = np.zeros((n_harm))
-        # converting to mass coefficients if specified
-        kern_i[i] = 1.0 * fit_factor[i]
-        # spherical harmonics solution for the
-        # mascon sensitivity kernels
-        if SOLVER == 'inv':
-            kern_lm = np.dot(np.linalg.inv(MA_lm), kern_i)
-        elif SOLVER == 'lstsq':
-            kern_lm = np.linalg.lstsq(MA_lm, kern_i, rcond=-1)[0]
-        elif SOLVER in ('gelsd', 'gelsy', 'gelss'):
-            kern_lm, res, rnk, s = scipy.linalg.lstsq(
-                MA_lm, kern_i, lapack_driver=SOLVER
-            )
-        # calculate the sensitivity kernel for each mascon
-        for k in range(n_mas):
-            A_lm[i, k] = kern_lm[k] * total_area[k]
+    # solving for all harmonics at once (each column is a harmonic
+    # set to 1 and converted to mass coefficients if specified)
+    # kern_lm is (mascon, harmonic)
+    kern_lm = gravtk.math.solve(MA_lm, np.diag(fit_factor), SOLVER=SOLVER)
+    # calculate the sensitivity kernel for each mascon
+    A_lm = np.einsum('kh,k->hk', kern_lm, total_area)
+
+    # Summing over all spherical harmonics for each mascon and time
+    # Converting mascon mass time-series from g to gigatonnes
+    mascon = np.einsum('hk,ht->kt', A_lm, Y_lm) / 1e15
+    # Multiply the Satellite error (noise of a smoothed time-series
+    # with annual and semi-annual components) by the sensitivity kernel
+    # Converting to Gigatonnes
+    M_delta = np.sqrt(np.einsum('h,hk->k', delta_lm**2, A_lm**2)) / 1e15
 
     # for each mascon
     for k in range(n_mas):
-        # Multiply the Satellite error (noise of a smoothed time-series
-        # with annual and semi-annual components) by the sensitivity kernel
-        # Converting to Gigatonnes
-        M_delta[k] = np.sqrt(np.sum((delta_lm * A_lm[:, k]) ** 2)) / 1e15
-
         # output filename format (for both LMAX==MMAX and LMAX != MMAX cases):
         # mascon name, GRACE dataset, GIA model, LMAX, (MMAX,)
         # Gaussian smoothing, filter flag, remove reconstructed fields flag
@@ -768,11 +709,6 @@ def calc_mascon(
         # for each date
         formatting_string = '{0:03d} {1:12.4f} {2:16.10f} {3:16.10f} {4:16.5f}'
         for t, mon in enumerate(GRACE_Ylms.month):
-            # Summing over all spherical harmonics for mascon k, and time t
-            # multiplies by the degree dependent factor to convert
-            # the harmonics into mass coefficients
-            # Converting mascon mass time-series from g to gigatonnes
-            mascon[k, t] = np.sum(A_lm[:, k] * Y_lm[:, t]) / 1e15
             # output to file
             args = (
                 mon,

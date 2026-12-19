@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 gen_point_load.py
-Written by Tyler Sutterley (09/2026)
+Written by Tyler Sutterley (12/2026)
 Calculates gravitational spherical harmonic coefficients for point masses
 
 CALLING SEQUENCE:
@@ -47,6 +47,7 @@ REFERENCES:
         https://doi.org/10.1029/JB078i011p01760
 
 UPDATE HISTORY:
+    Updated 12/2026: use functions from the math module
     Updated 09/2026: convert back to just using np.sum for the summations
     Updated 07/2026: use np.einsum for spherical harmonic summations
         use np.radians to convert from degrees to radians
@@ -62,9 +63,9 @@ UPDATE HISTORY:
 """
 
 import numpy as np
-import gravity_toolkit.units
+from gravity_toolkit.math import legendre
+from gravity_toolkit.units import units
 import gravity_toolkit.harmonics
-from gravity_toolkit.legendre import legendre
 
 
 def gen_point_load(data, lon, lat, LMAX=60, MMAX=None, UNITS=1, LOVE=None):
@@ -116,7 +117,7 @@ def gen_point_load(data, lon, lat, LMAX=60, MMAX=None, UNITS=1, LOVE=None):
     theta = np.radians(90.0 - lat.flatten())
 
     # extract degree dependent factor for specific units
-    factors = gravity_toolkit.units(lmax=LMAX)
+    factors = units(lmax=LMAX)
     int_fact = np.zeros((npts))
     if isinstance(UNITS, (list, np.ndarray)):
         # custom units

@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 combine_sea_level_data.py
-Written by Tyler Sutterley (05/2023)
+Written by Tyler Sutterley (12/2026)
 Combines the sea level fingerprint data with the input load harmonics
 
 INPUTS:
@@ -43,6 +43,7 @@ PROGRAM DEPENDENCIES:
     utilities.py: download and management utilities for files
 
 UPDATE HISTORY:
+    Updated 12/2026: use functions from the math module
     Updated 05/2023: use pathlib to define and operate on paths
     Updated 12/2022: single implicit import of gravity toolkit
         iterate over harmonics object
@@ -121,7 +122,7 @@ def combine_sea_level_data(
     th = np.radians(90.0 - np.squeeze(landsea.lat))
 
     # Calculating Legendre Polynomials using Holmes and Featherstone relation
-    PLM, dPLM = gravtk.plm_holmes(LMAX, np.cos(th))
+    PLM, dPLM = gravtk.math.plm_holmes(LMAX, np.cos(th))
     # read load Love numbers
     LOVE = gravtk.load_love_numbers(
         LMAX, LOVE_NUMBERS=LOVE_NUMBERS, REFERENCE=REFERENCE

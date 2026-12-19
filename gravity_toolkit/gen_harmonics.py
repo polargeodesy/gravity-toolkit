@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 gen_harmonics.py
-Written by Tyler Sutterley (09/2026)
+Written by Tyler Sutterley (12/2026)
 Converts data from the spatial domain to spherical harmonic coefficients
 Does not compute the solid Earth elastic response or convert units
 
@@ -47,6 +47,9 @@ REFERENCES:
         Associated Legendre Functions", Journal of Geodesy (2002)
 
 UPDATE HISTORY:
+    Updated 12/2026: apply integration factors after the longitudinal sum
+        use tensordot for summing over longitudes to improve speed
+        use functions from the math module
     Updated 09/2026: allocate for and then fill output spherical harmonics
     Updated 07/2026: use np.einsum for spherical harmonic summations
         use np.radians to convert from degrees to radians
@@ -67,9 +70,8 @@ UPDATE HISTORY:
 """
 
 import numpy as np
+from gravity_toolkit.math import fourier_legendre, plm_holmes
 import gravity_toolkit.harmonics
-from gravity_toolkit.associated_legendre import plm_holmes
-from gravity_toolkit.fourier_legendre import fourier_legendre
 
 
 def gen_harmonics(data, lon, lat, **kwargs):
@@ -204,20 +206,18 @@ def integration(
     # Calculate polynomials using Holmes and Featherstone (2002) relation
     if np.ndim(PLM) == 0:
         PLM, dplm = plm_holmes(LMAX, np.cos(th))
-    # Multiply plms by integration factors [sin(theta)*dtheta*dphi]
-    # truncate plms to maximum spherical harmonic order if MMAX < LMAX
-    plm = np.einsum(
-        'lmh...,h...->lmh...', PLM[: LMAX + 1, : MMAX + 1, :], int_fact
-    )
     # Initializing output spherical harmonic matrices
     Ylms = gravity_toolkit.harmonics(lmax=LMAX, mmax=MMAX)
     Ylms.clm = np.zeros((LMAX + 1, MMAX + 1))
     Ylms.slm = np.zeros((LMAX + 1, MMAX + 1))
     # Multiplying gridded data with sin/cos of m#phis (output [m,theta])
     # This will sum through all phis in the dot product
-    d = np.einsum('mp...,ph...->mh...', m_phi, data)
+    d = np.tensordot(m_phi, data, axes=(1, 0))
+    # Multiply by integration factors [sin(theta)*dtheta*dphi]
+    d = np.einsum('mh...,h->mh...', d, int_fact)
     # Summing product of plms and data over all latitudes
-    ylm = np.einsum('lmh...,mh...->lm...', plm, d)
+    # truncate plms to maximum spherical harmonic order if MMAX < LMAX
+    ylm = np.einsum('lmh,mh...->lm...', PLM[: LMAX + 1, : MMAX + 1, :], d)
     # convert to output normalization (4-pi normalized harmonics)
     # truncate to MMAX if specified (if l > MMAX)
     Ylms.clm[:, :] = coeff * ylm.real[: LMAX + 1, : MMAX + 1]

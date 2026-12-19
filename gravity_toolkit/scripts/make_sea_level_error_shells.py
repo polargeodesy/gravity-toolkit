@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 make_sea_level_error_shells.py
-Written by Tyler Sutterley (05/2023)
+Written by Tyler Sutterley (12/2026)
 
 Computes and outputs spherical harmonics for an input set of mascon files
 Computes the harmonics from the mascon error using a monte carlo scheme
@@ -64,6 +64,10 @@ COMMAND LINE OPTIONS:
     -I X, --iteration X: Sea level fingerprint iteration
     -e X, --expansion X: Spherical harmonic expansion for sea level fingerprints
     --runs X: Number of Monte Carlo iterations
+    --distribution X: Distribution of the uncertainties for the perturbations
+        normal: uncertainties are one standard deviation
+        uniform: uncertainties are half-widths of a uniform distribution
+    --seed X: Seed for the random number generator
     --log: Output log of files created for each job
     -V, --verbose: Verbose output of run
     -M X, --mode X: Permissions mode of the files created
@@ -90,6 +94,8 @@ PROGRAM DEPENDENCIES:
     utilities.py: download and management utilities for files
 
 UPDATE HISTORY:
+    Updated 12/2026: add options for the distribution of perturbations
+        and the seed of the random number generator
     Updated 05/2023: use pathlib to define and operate on paths
     Updated 12/2022: single implicit import of gravity toolkit
     Updated 11/2022: use f-strings for formatting verbose or ascii output
@@ -176,6 +182,8 @@ def make_sea_level_error_shells(
     EXPANSION=None,
     POLAR_FEEDBACK=False,
     RUNS=0,
+    DISTRIBUTION='normal',
+    SEED=None,
     LANDMASK=None,
     OUTPUT_DIRECTORY=None,
     VERBOSE=0,
@@ -350,17 +358,21 @@ def make_sea_level_error_shells(
     # attributes for output files
     attributes = {}
     attributes['reference'] = f'Output from {pathlib.Path(sys.argv[0]).name}'
+    # random number generator for the perturbations
+    rng = np.random.default_rng(SEED)
     # output file for each monte carlo run
     for n in range(RUNS):
         # spherical harmonics for iteration of monte carlo
         Ylms = gravtk.harmonics(lmax=EXPANSION, mmax=EXPANSION)
         Ylms.clm = np.zeros((EXPANSION + 1, EXPANSION + 1))
         Ylms.slm = np.zeros((EXPANSION + 1, EXPANSION + 1))
-        # create random values between 0 and 1 for each mascon
-        random_value = np.random.rand(n_mas)
+        # create random perturbations for each mascon
+        random_value = gravtk.math.perturb(
+            rng, n_mas, DISTRIBUTION=DISTRIBUTION
+        )
         for i, fi in enumerate(mascon_files):
-            # calculate uniformly distributed error and calculate harmonics
-            error_random = (1.0 - 2.0 * random_value[i]) * mascon_Ylms.error[i]
+            # calculate perturbed mascon error and calculate harmonics
+            error_random = random_value[i] * mascon_Ylms.error[i]
             Ylms.add(mascon_Ylms.index(i, date=False).scale(error_random))
         # output to file formatted for use in the sea level equation functions
         args = (
@@ -701,6 +713,21 @@ def arguments():
         default=10000,
         help='Number of Monte Carlo iterations',
     )
+    # distribution of the Monte Carlo perturbations
+    parser.add_argument(
+        '--distribution',
+        type=str,
+        default='normal',
+        choices=['normal', 'uniform'],
+        help='Distribution of the uncertainties for the perturbations',
+    )
+    # seed for the random number generator
+    parser.add_argument(
+        '--seed',
+        type=int,
+        default=None,
+        help='Seed for the random number generator',
+    )
     # land-sea mask for redistributing mascon mass and land water flux
     parser.add_argument(
         '--mask',
@@ -780,6 +807,8 @@ def main():
             EXPANSION=args.expansion,
             POLAR_FEEDBACK=args.polar_feedback,
             RUNS=args.runs,
+            DISTRIBUTION=args.distribution,
+            SEED=args.seed,
             LANDMASK=args.mask,
             OUTPUT_DIRECTORY=args.output_directory,
             VERBOSE=args.verbose,

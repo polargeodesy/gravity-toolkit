@@ -30,7 +30,7 @@ def download_GIA_model():
     try:
         fid = gravtk.utilities.from_http(HOST, verbose=True)
     except gravtk.utilities.urllib2.HTTPError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     except gravtk.utilities.urllib2.URLError as exc:
         pytest.xfail('Connection Refused')
     # decompress GIA model from virtual BytesIO object

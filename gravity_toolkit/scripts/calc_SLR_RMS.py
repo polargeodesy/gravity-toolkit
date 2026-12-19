@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """
-calc_SLR_RMS.py (05/2023)
+calc_SLR_RMS.py (12/2026)
 Reads low-degree zonal harmonics from Satellite Laser Ranging (SLR)
 and estimates the uncertainty as the RMS off the monthly mean field
 
@@ -20,6 +20,7 @@ COMMAND LINE OPTIONS:
     -M X, --mode X: Permission mode of output files
 
 UPDATE HISTORY:
+    Updated 12/2026: harmonics zeros function is now a classmethod
     Updated 05/2023: use pathlib to define and operate on paths
     Updated 01/2023: refactored satellite laser ranging read functions
     Updated 12/2022: single implicit import of gravity toolkit
@@ -105,10 +106,10 @@ def calc_SLR_RMS(
     nt = len(common_months)
 
     # calculate mean harmonics from SLR fields
-    mean_Ylms = gravtk.harmonics().zeros(lmax=5, mmax=5, nt=nt)
+    mean_Ylms = gravtk.harmonics.zeros(lmax=5, mmax=5, nt=nt)
     mean_Ylms.month[:] = np.copy(common_months)
     # calculate variance off mean harmonics
-    variance_Ylms = gravtk.harmonics().zeros(lmax=5, mmax=5, nt=nt)
+    variance_Ylms = gravtk.harmonics.zeros(lmax=5, mmax=5, nt=nt)
     variance_Ylms.month[:] = np.copy(common_months)
     # for each set of parameters
     parameters = [
@@ -193,7 +194,7 @@ def calc_SLR_RMS(
     mean_Ylms = mean_Ylms.scale(1.0 / 3.0)
     variance_Ylms = variance_Ylms.scale(1.0 / 3.0).power(0.5)
     # calculate RMS
-    RMS_Ylms = gravtk.harmonics().zeros(lmax=5, mmax=5)
+    RMS_Ylms = gravtk.harmonics.zeros(lmax=5, mmax=5)
     RMS_Ylms.time = np.mean(variance_Ylms.time)
     RMS_Ylms.month = len(common_months)
     for Ylms in variance_Ylms:

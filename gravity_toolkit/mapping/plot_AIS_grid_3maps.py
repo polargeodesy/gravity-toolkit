@@ -746,7 +746,7 @@ def plot_grid(
     cbar.solids.set_rasterized(True)
     # Add label to the colorbar
     cbar.ax.set_ylabel(CBTITLE, labelpad=10, fontsize=14)
-    cbar.ax.set_title(CBUNITS, fontsize=14, va='bottom')
+    cbar.ax.set_title(CBUNITS, fontsize=14, y=1.02, va='bottom')
     # Set the tick levels for the colorbar
     cbar.set_ticks(levels)
     cbar.set_ticklabels([CBFORMAT.format(ct) for ct in levels])

@@ -48,6 +48,7 @@ pythonenv*/
 venv/
 *build-commands.txt
 setup-miniconda-patched-environment.yml
+TODO.md
 # OS generated files #
 ######################
 .DS_Store
