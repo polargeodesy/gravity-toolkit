@@ -119,7 +119,7 @@ def aod1b_geocenter(base_dir, DREL='', DSET='', CLOBBER=False, MODE=0o775):
         ATMOSPHERE = 'ECMWF'
         OCEAN_MODEL = 'OMCT'
         LMAX = 100
-    elif DREL in ('RL06',):
+    elif DREL in ('RL06', 'RL07'):
         # for 00, 03, 06, 09, 12, 15, 18 and 21
         n_time = 8
         ATMOSPHERE = 'ECMWF'

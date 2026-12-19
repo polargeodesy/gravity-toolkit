@@ -395,7 +395,10 @@ def kernel_degree_one_error(
     # atmospheric ECMWF "jump" flag (if ATM)
     atm_str = '_wATM' if ATM else ''
     # ocean model string
-    model_str = 'MPIOM' if (DREL == 'RL06') else 'OMCT'
+    if DREL in ('RL06', 'RL07'):
+        model_str = 'MPIOM'
+    else:
+        model_str = 'OMCT'
     # output flag for using iterative solutions
     iter_str = '_iter' if ITERATIVE else ''
     # output flag for low-degree harmonic replacements
@@ -777,7 +780,7 @@ def print_global(fid, PROC, DREL, MODEL, SLR, S21, month):
         )
     )
     ack.append('GRACE is a joint mission of NASA (USA) and DLR (Germany)')
-    if DREL == 'RL06':
+    if DREL in ('RL06', 'RL07'):
         ack.append(
             'GRACE-FO is a joint mission of NASA (USA) and GFZ (Germany)'
         )

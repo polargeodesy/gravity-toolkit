@@ -296,7 +296,10 @@ def delta_degree_one(
     # combine satellite laser ranging flags
     slr_str = ''.join([C21_str, C22_str, C30_str, C40_str, C50_str])
     # ocean model string
-    model_str = 'MPIOM' if (DREL == 'RL06') else 'OMCT'
+    if DREL in ('RL06', 'RL07'):
+        model_str = 'MPIOM'
+    else:
+        model_str = 'OMCT'
     # suffix for input ascii, netcdf and HDF5 files
     suffix = dict(ascii='txt', netCDF4='nc', HDF5='H5')
 
@@ -801,11 +804,13 @@ def print_global(fid, PROC, DREL, MODEL, SLR, S21, month):
     fid.write('    {0:22}: {1}\n'.format('summary', ''.join(summary)))
     project = []
     project.append('NASA Gravity Recovery And Climate Experiment (GRACE)')
-    project.append('GRACE Follow-On (GRACE-FO)') if (DREL == 'RL06') else None
+    if DREL in ('RL06', 'RL07'):
+        project.append('GRACE Follow-On (GRACE-FO)')
     fid.write('    {0:22}: {1}\n'.format('project', ', '.join(project)))
     keywords = []
     keywords.append('GRACE')
-    keywords.append('GRACE-FO') if (DREL == 'RL06') else None
+    if DREL in ('RL06', 'RL07'):
+        keywords.append('GRACE-FO')
     # keywords.append('Level-2')
     keywords.append('Spherical Harmonic Model')
     keywords.append('Gravitational Field')
@@ -837,7 +842,7 @@ def print_global(fid, PROC, DREL, MODEL, SLR, S21, month):
         )
     )
     ack.append('GRACE is a joint mission of NASA (USA) and DLR (Germany)')
-    if DREL == 'RL06':
+    if DREL in ('RL06', 'RL07'):
         ack.append(
             'GRACE-FO is a joint mission of NASA (USA) and GFZ (Germany)'
         )

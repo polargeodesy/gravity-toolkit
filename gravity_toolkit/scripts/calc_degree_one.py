@@ -1480,7 +1480,7 @@ def print_global(fid, PROC, DREL, MODEL, AOD, GIA, SLR, S21, month):
         )
     )
     ack.append('GRACE is a joint mission of NASA (USA) and DLR (Germany)')
-    if DREL == 'RL06':
+    if DREL in ('RL06', 'RL07'):
         ack.append(
             'GRACE-FO is a joint mission of NASA (USA) and GFZ (Germany)'
         )

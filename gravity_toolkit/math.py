@@ -1111,8 +1111,8 @@ def plm_mohlenkamp(LMAX, x, MMAX=None, astype=np.float64):
 
 
 # PURPOSE: least-squares solutionm
-def solve(A, B, SOLVER='lstsq'):
-    """
+def solve(A, B, SOLVER='lstsq', RIDGE_LAMBDA: float = 0.0):
+    r"""
     Solve a linear system of equations with a specified solver
 
     Parameters
@@ -1122,7 +1122,19 @@ def solve(A, B, SOLVER='lstsq'):
     B: np.ndarray
         right-hand side vector of the linear system
     SOLVER: str, default 'lstsq'
-        solver to use ('inv', 'lstsq', 'gelsd', 'gelsy', 'gelss')
+        solver to use
+
+        - ``'inv'``: matrix inversion
+        - ``'lstsq'``: least squares solution
+        - ``'gelsy'``: complete orthogonal factorization
+        - ``'gelss'``: singular value decomposition (SVD)
+        - ``'gelsd'``: SVD with divide and conquer method
+        - ``'ridge'``: ridge regression
+    RIDGE_LAMBDA: float, default 0.0
+        ridge regression parameter that minimizes
+        :math:`\|AX - B\|^2 + \lambda\|X\|^2`
+
+        A parameter of 0 is the ordinary least squares solution
 
     Returns
     -------
@@ -1135,4 +1147,9 @@ def solve(A, B, SOLVER='lstsq'):
         return np.linalg.lstsq(A, B, rcond=-1)[0]
     elif SOLVER in ('gelsd', 'gelsy', 'gelss'):
         return scipy.linalg.lstsq(A, B, lapack_driver=SOLVER)[0]
+    elif SOLVER == 'ridge':
+        TM1 = np.dot(np.transpose(A), A)
+        ridge = np.eye(A.shape[1]) * RIDGE_LAMBDA
+        TM2 = np.dot(np.transpose(A), B)
+        return np.dot(np.linalg.inv(TM1 + ridge), TM2)
     raise ValueError(f'Unknown solver {SOLVER}')
