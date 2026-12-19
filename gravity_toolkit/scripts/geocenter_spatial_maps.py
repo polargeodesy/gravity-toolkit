@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 geocenter_spatial_maps.py
-Written by Tyler Sutterley (07/2026)
+Written by Tyler Sutterley (12/2026)
 
 Reads in GRACE/GRACE-FO geocenter coefficients and exports trends
     in the monthly spatial fields in millimeters water equivalent
@@ -90,6 +90,7 @@ PROGRAM DEPENDENCIES:
     utilities.py: download and management utilities for files
 
 UPDATE HISTORY:
+    Updated 12/2026: use functions from the math module
     Updated 07/2026: use np.radians to convert from degrees to radians
     Updated 05/2023: split S2 tidal aliasing terms into GRACE and GRACE-FO eras
         use pathlib to define and operate on paths
@@ -278,7 +279,7 @@ def geocenter_spatial_maps(
 
     # Computing plms for converting to spatial domain
     theta = np.radians(90.0 - grid.lat)
-    PLM, dPLM = gravtk.plm_holmes(2, np.cos(theta))
+    PLM, dPLM = gravtk.math.plm_holmes(2, np.cos(theta))
     # fit coefficients
     fits = [
         'x1',

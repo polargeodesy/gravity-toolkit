@@ -1,30 +1,29 @@
 .. _release-v1.2.0:
 
-==================
-`Release v1.2.0`__
-==================
+================
+:release:`1.2.0`
+================
 
-* ``refactor``: new repo name following  `#84 <https://github.com/polargeodesy/gravity-toolkit/issues/84>`_ `(#99) <https://github.com/polargeodesy/gravity-toolkit/pull/99>`_
-* ``docs``: update docstrings `(#100) <https://github.com/polargeodesy/gravity-toolkit/pull/100>`_
-* ``fix``: verify warnings have type and filtered after `(#101) <https://github.com/polargeodesy/gravity-toolkit/pull/101>`_
-* ``feat``: added function to retrieve named units `(#102) <https://github.com/polargeodesy/gravity-toolkit/pull/102>`_
-* ``fix``: set custom units as top option in if/else statements `(#102) <https://github.com/polargeodesy/gravity-toolkit/pull/102>`_
-* ``feat``: added wrapper function for smoothing and converting to output units `(#102) <https://github.com/polargeodesy/gravity-toolkit/pull/102>`_
-* ``test``: add test for getting units `(#102) <https://github.com/polargeodesy/gravity-toolkit/pull/102>`_
-* ``fix``: expand harmonics case where data is a single degree `(#103) <https://github.com/polargeodesy/gravity-toolkit/pull/103>`_
-* ``fix``: harmonics case where maximum spherical harmonic degree is 0 `(#103) <https://github.com/polargeodesy/gravity-toolkit/pull/103>`_
-* ``fix``: units case where maximum spherical harmonic degree is 0 `(#103) <https://github.com/polargeodesy/gravity-toolkit/pull/103>`_
-* ``fix``: load love number case with maximum spherical harmonic degree is 0 `(#103) <https://github.com/polargeodesy/gravity-toolkit/pull/103>`_
-* ``feat``: add PREM hard and soft sediment love numbers `(#104) <https://github.com/polargeodesy/gravity-toolkit/pull/104>`_
-* ``feat``: data class for load love numbers with attributes for model `(#105) <https://github.com/polargeodesy/gravity-toolkit/pull/105>`_
-* ``feat``: customizable file-level attributes to netCDF4 and HDF5 `(#106) <https://github.com/polargeodesy/gravity-toolkit/pull/106>`_
-* ``feat``: add root attributes to output netCDF4 and HDF5 files `(#107) <https://github.com/polargeodesy/gravity-toolkit/pull/107>`_
-* ``fix``: only attempt to squeeze from final dimension in harmonics objects `(#108) <https://github.com/polargeodesy/gravity-toolkit/pull/108>`_
-* ``feat``: add indexing of filenames to object iterators `(#109) <https://github.com/polargeodesy/gravity-toolkit/pull/109>`_
-* ``feat``: new ``scaling_factors`` inheritance of ``spatial`` class `(#110) <https://github.com/polargeodesy/gravity-toolkit/pull/110>`_
-* ``refactor``: simplified unit factors in spherical caps and disc loads `(#111) <https://github.com/polargeodesy/gravity-toolkit/pull/111>`_
-* ``fix``: case insensitive searching for HDF5 and netCDF4 GIA attributes `(#111) <https://github.com/polargeodesy/gravity-toolkit/pull/111>`_
-* ``docs``: slimmer builds by placing imports within try/except `(#111) <https://github.com/polargeodesy/gravity-toolkit/pull/111>`_
-* ``refactor``: remove deprecated functions `(#112) <https://github.com/polargeodesy/gravity-toolkit/pull/112>`_
+* ``refactor``: new repo name following  :issue:`84` :pull:`99`
+* ``docs``: update docstrings :pull:`100`
+* ``fix``: verify warnings have type and filtered after :pull:`101`
+* ``feat``: added function to retrieve named units :pull:`102`
+* ``fix``: set custom units as top option in if/else statements :pull:`102`
+* ``feat``: added wrapper function for smoothing and converting to output units :pull:`102`
+* ``test``: add test for getting units :pull:`102`
+* ``fix``: expand harmonics case where data is a single degree :pull:`103`
+* ``fix``: harmonics case where maximum spherical harmonic degree is 0 :pull:`103`
+* ``fix``: units case where maximum spherical harmonic degree is 0 :pull:`103`
+* ``fix``: load love number case with maximum spherical harmonic degree is 0 :pull:`103`
+* ``feat``: add PREM hard and soft sediment love numbers :pull:`104`
+* ``feat``: data class for load love numbers with attributes for model :pull:`105`
+* ``feat``: customizable file-level attributes to netCDF4 and HDF5 :pull:`106`
+* ``feat``: add root attributes to output netCDF4 and HDF5 files :pull:`107`
+* ``fix``: only attempt to squeeze from final dimension in harmonics objects :pull:`108`
+* ``feat``: add indexing of filenames to object iterators :pull:`109`
+* ``feat``: new ``scaling_factors`` inheritance of ``spatial`` class :pull:`110`
+* ``refactor``: simplified unit factors in spherical caps and disc loads :pull:`111`
+* ``fix``: case insensitive searching for HDF5 and netCDF4 GIA attributes :pull:`111`
+* ``docs``: slimmer builds by placing imports within try/except :pull:`111`
+* ``refactor``: remove deprecated functions :pull:`112`
 
-.. __: https://github.com/polargeodesy/gravity-toolkit/releases/tag/1.2.0

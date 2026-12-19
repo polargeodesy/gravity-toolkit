@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 sea_level_stokes.py
-Written by Tyler Sutterley (05/2023)
+Written by Tyler Sutterley (12/2026)
 Reads in sea level grid files and converts to spherical harmonics
 
 COMMAND LINE OPTIONS:
@@ -69,6 +69,7 @@ PROGRAM DEPENDENCIES:
     utilities.py: download and management utilities for files
 
 UPDATE HISTORY:
+    Updated 12/2026: use functions from the math module
     Updated 05/2023: use pathlib to define and operate on paths
     Updated 03/2023: updated inputs to spatial from_ascii function
     Updated 01/2023: refactored associated legendre polynomials
@@ -186,7 +187,7 @@ def sea_level_stokes(
     nlat, nlon = landsea.shape
     # calculate Fully-Normalized Legendre Polynomials
     th = np.radians(90.0 - landsea.lat)
-    PLM, dPLM = gravtk.plm_holmes(LMAX, np.cos(th))
+    PLM, dPLM = gravtk.math.plm_holmes(LMAX, np.cos(th))
 
     # create index file for calc_mascon.py
     # (spherical harmonics to be removed from the GRACE data)

@@ -14,12 +14,9 @@ API Reference
     :maxdepth: 1
     :caption: Functions
 
-    ./associated_legendre.rst
     ./clenshaw_summation.rst
     ./degree_amplitude.rst
     ./destripe_harmonics.rst
-    ./fourier_legendre.rst
-    ./gauss_weights.rst
     ./gen_averaging_kernel.rst
     ./gen_disc_load.rst
     ./gen_harmonics.rst
@@ -34,9 +31,8 @@ API Reference
     ./harmonic_gradients.rst
     ./harmonic_summation.rst
     ./harmonics.rst
-    ./legendre.rst
-    ./legendre_polynomials.rst
     ./mascons.rst
+    ./math.rst
     ./ocean_stokes.rst
     ./read_gfc_harmonics.rst
     ./read_GIA_model.rst

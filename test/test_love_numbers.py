@@ -8,8 +8,8 @@ UPDATE HISTORY:
     Written 08/2020
 """
 
-import os
 import pytest
+import numpy as np
 import gravity_toolkit as gravtk
 
 
@@ -76,3 +76,8 @@ def test_Wang_love_numbers():
         REFERENCE='CE',
     )
     assert TEST.lmax == 5000
+    assert np.isclose(TEST.hl[-1], -0.62107226E+01)
+    assert np.isclose(TEST.ll[-1], 0.37782069E-03)
+    assert np.isclose(TEST.kl[-1], -0.53668950E-03)
+    assert np.isclose(TEST.nl[-1], 0.18891035E+01)
+    assert np.isclose(TEST.nk[-1], -0.26834475E+01)

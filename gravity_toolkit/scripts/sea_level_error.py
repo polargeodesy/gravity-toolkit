@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 sea_level_error.py
-Written by Tyler Sutterley (05/2023)
+Written by Tyler Sutterley (12/2026)
 Reads in sea level grid error files and converts to spherical
     harmonics for use in the least_squares_mascons.py program
 
@@ -53,6 +53,7 @@ PROGRAM DEPENDENCIES:
     utilities.py: download and management utilities for files
 
 UPDATE HISTORY:
+    Updated 12/2026: use functions from the math module
     Updated 05/2023: use pathlib to define and operate on paths
     Updated 03/2023: updated inputs to spatial from_ascii function
     Updated 01/2023: refactored time series analysis functions
@@ -154,7 +155,7 @@ def sea_level_error(
     nlat, nlon = landsea.shape
     # calculate Fully-Normalized Legendre Polynomials
     th = np.radians(90.0 - landsea.lat)
-    PLM, dPLM = gravtk.plm_holmes(LMAX, np.cos(th))
+    PLM, dPLM = gravtk.math.plm_holmes(LMAX, np.cos(th))
 
     # create index file for least_squares_mascons.py
     args = (ITERATION, dset_str, ocean_str, LMAX, order_str)

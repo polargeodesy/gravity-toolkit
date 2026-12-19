@@ -53,7 +53,7 @@ def test_harmonics():
     theta[theta > np.arccos(-0.9999999)] = np.arccos(-0.9999999)
     theta[theta < np.arccos(0.9999999)] = np.arccos(0.9999999)
     # calculate Legendre polynomials with Martin Mohlenkamp's relation
-    PLM, dPLM = gravtk.associated_legendre(
+    PLM, dPLM = gravtk.math.associated_legendre(
         LMAX, np.cos(theta), method='mohlenkamp'
     )
     # convert to spherical harmonics
@@ -83,7 +83,7 @@ def test_harmonics():
     # cmwe, centimeters water equivalent
     smooth_Ylms = test_Ylms.copy()
     dfactor = gravtk.units(lmax=LMAX).harmonic(*LOVE)
-    wt = 2.0 * np.pi * gravtk.gauss_weights(RAD, LMAX)
+    wt = 2.0 * np.pi * gravtk.math.gauss_weights(RAD, LMAX)
     smooth_Ylms.convolve(dfactor.cmwe * wt)
     transform_Ylms = smooth_Ylms.copy()
     # convert harmonics back to spatial domain at same grid spacing
@@ -181,3 +181,47 @@ def test_iterate():
     assert np.isclose(reshaped_Ylms.time, flat_Ylms.time).all()
     assert np.isclose(reshaped_Ylms.clm, flat_Ylms.clm).all()
     assert np.isclose(reshaped_Ylms.slm, flat_Ylms.slm).all()
+
+
+# PURPOSE: test stacking and unstacking harmonics to and from column arrays
+@pytest.mark.parametrize(
+    'LMAX, MMAX, LMIN, trailing',
+    [(12, None, 1, (4,)), (10, 6, 2, ()), (8, None, 0, (2, 3))],
+)
+def test_stack(LMAX, MMAX, LMIN, trailing):
+    rng = np.random.default_rng(0)
+    mmax = LMAX if MMAX is None else MMAX
+    # indices of the stacked column array
+    l, m, cs = gravtk.harmonics.stacked_indices(LMAX, mmax=MMAX, lmin=LMIN)
+    # cosine harmonics include order 0 but sine harmonics do not
+    n_harm = np.sum(np.minimum(np.arange(LMIN, LMAX + 1), mmax) + 1)
+    assert len(l) == (2 * n_harm - (LMAX - LMIN + 1))
+    assert np.all(cs[:n_harm] == 0) and np.all(cs[n_harm:] == 1)
+    assert np.all((m <= l) & (m <= mmax) & (l >= LMIN) & (m >= cs))
+    # create random harmonics with only valid degrees and orders
+    shape = (LMAX + 1, mmax + 1) + trailing
+    ll, mm = np.meshgrid(
+        np.arange(LMAX + 1), np.arange(mmax + 1), indexing='ij'
+    )
+    valid = ((mm <= ll) & (ll >= LMIN)).reshape(ll.shape + (1,) * len(trailing))
+    Ylms = gravtk.harmonics(lmax=LMAX, mmax=mmax)
+    Ylms.clm = rng.standard_normal(shape) * valid
+    Ylms.slm = (
+        rng.standard_normal(shape)
+        * valid
+        * (mm > 0)[(...,) + (None,) * len(trailing)]
+    )
+    # stack and unstack harmonics
+    ylm = Ylms.stack(lmin=LMIN)
+    assert ylm.shape == (len(l),) + trailing
+    # stacking flattened harmonics (2D or 3D) should match
+    if len(trailing) <= 1:
+        flat = Ylms.flatten(date=False)
+        assert np.array_equal(flat.stack(lmin=LMIN), ylm)
+    test = gravtk.harmonics.unstack(ylm, LMAX, mmax=MMAX, lmin=LMIN)
+    assert (test.lmax, test.mmax) == (LMAX, mmax)
+    assert np.array_equal(test.clm, Ylms.clm)
+    assert np.array_equal(test.slm, Ylms.slm)
+    # check that array lengths are validated
+    with pytest.raises(ValueError):
+        gravtk.harmonics.unstack(ylm[1:], LMAX, mmax=MMAX, lmin=LMIN)

@@ -2,7 +2,7 @@
 """
 gen_averaging_kernel.py
 Original IDL code gen_wclms_me.pro written by Sean Swenson
-Adapted by Tyler Sutterley (06/2023)
+Adapted by Tyler Sutterley (12/2026)
 
 Generates averaging kernel coefficients which minimize the total error
 
@@ -46,6 +46,7 @@ REFERENCES:
         107(B9), (2002). https://doi.org/10.1029/2001JB000576
 
 UPDATE HISTORY:
+    Updated 12/2026: use functions from the math module
     Updated 08/2026: separate the Gaussian kernel function
         rename Gaussian half-width to RAD to parallel other functions
     Updated 06/2023: added option for setting minimum value threshold
@@ -60,7 +61,9 @@ UPDATE HISTORY:
 """
 
 import numpy as np
-from gravity_toolkit import gauss_kernel, harmonics, units
+from gravity_toolkit.math import gauss_kernel
+from gravity_toolkit.harmonics import harmonics
+from gravity_toolkit.units import units
 
 
 def gen_averaging_kernel(

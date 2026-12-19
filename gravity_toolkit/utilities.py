@@ -231,13 +231,15 @@ def dependency_available(
     available : bool
         Whether the module is installed
     """
+    from packaging.version import Version
+
     # check if module is available
     if importlib.util.find_spec(name) is None:
         return False
     # check if the version is greater than the minimum required
     if minversion is not None:
         version = importlib.metadata.version(name)
-        return version >= minversion
+        return Version(version) >= Version(minversion)
     # return if both checks are passed
     return True
 
@@ -2911,7 +2913,9 @@ def gsfc_list(
     colnames = [posixpath.join(HOST[0], *url_split(l)) for l in rellinks]
     # reduce using regular expression pattern
     if pattern:
-        colnames = [f for i, f in enumerate(colnames) if re.search(pattern, f)]
+        colnames = [
+            f for i, f in enumerate(colnames) if re.search(pattern, f, re.I)
+        ]
     # sort list of column names
     if sort:
         colnames = [

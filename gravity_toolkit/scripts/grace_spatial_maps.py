@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 grace_spatial_maps.py
-Written by Tyler Sutterley (08/2026)
+Written by Tyler Sutterley (12/2026)
 
 Reads in GRACE/GRACE-FO spherical harmonic coefficients and exports
     monthly spatial fields
@@ -150,6 +150,7 @@ PROGRAM DEPENDENCIES:
     utilities.py: download and management utilities for files
 
 UPDATE HISTORY:
+    Updated 12/2026: use functions from the math module
     Updated 08/2026: use default file logger for valid and failed program runs
         include additional attributes to output files for CF compliance
     Updated 05/2023: use pathlib to define and operate on paths
@@ -290,7 +291,7 @@ def grace_spatial_maps(
 
     # Calculating the Gaussian smoothing for radius RAD
     if RAD != 0:
-        wt = 2.0 * np.pi * gravtk.gauss_weights(RAD, LMAX)
+        wt = 2.0 * np.pi * gravtk.math.gauss_weights(RAD, LMAX)
         gw_str = f'_r{RAD:0.0f}km'
         attributes['smoothing_radius'] = f'{RAD:0.0f} km'
     else:
@@ -466,7 +467,7 @@ def grace_spatial_maps(
 
     # Computing plms for converting to spatial domain
     theta = np.radians(90.0 - grid.lat)
-    PLM, dPLM = gravtk.plm_holmes(LMAX, np.cos(theta))
+    PLM, dPLM = gravtk.math.plm_holmes(LMAX, np.cos(theta))
 
     # output spatial units
     # Setting units factor for output

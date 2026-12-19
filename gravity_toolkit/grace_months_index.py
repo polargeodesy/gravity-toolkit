@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 grace_months_index.py
-Written by Tyler Sutterley (08/2026)
+Written by Tyler Sutterley (11/2026)
 
 Creates a file with the start and end days for each dataset
 Shows the range of each month for (CSR/GFZ/JPL) (RL04/RL05/RL06)
@@ -26,6 +26,7 @@ OUTPUTS:
 COMMAND LINE OPTIONS:
     --help: list the command line options
     -D X, --directory X: Working GRACE/GRACE-FO data directory
+    -O X, --output-directory X: output directory for index file
     -r X, --release X: GRACE/GRACE-FO Data Releases to run (RL06)
     --mode X: permissions mode of output GRACE month file
 
@@ -40,6 +41,7 @@ PROGRAM DEPENDENCIES:
     time.py: utilities for calculating time operations
 
 UPDATE HISTORY:
+    Updated 11/2026: can output index file to a separate directory
     Updated 08/2026: fixes for typing error with numpy updates
     Updated 05/2023: use formatting for reading from date file
         use pathlib to define and operate on paths
@@ -74,7 +76,12 @@ import numpy as np
 import gravity_toolkit as gravtk
 
 
-def grace_months_index(base_dir, DREL=['RL06', 'rl06v2.0'], MODE=None):
+def grace_months_index(
+    base_dir,
+    DREL=['RL06', 'rl06v2.0'],
+    OUTPUT_DIRECTORY=None,
+    MODE=None,
+):
     """
     Creates a file with the start and end days for each dataset
 
@@ -84,16 +91,25 @@ def grace_months_index(base_dir, DREL=['RL06', 'rl06v2.0'], MODE=None):
 
     Parameters
     ----------
-    base_dir: str
+    base_dir: pathlib.path
         Working data directory for GRACE/GRACE-FO data
     DREL: list
         GRACE/GRACE-FO/Swarm data release
+    OUTPUT_DIRECTORY: pathlib.Path or None
+        Output directory for index file
     MODE: oct or NoneType, default None
         Permissions mode of output index file
     """
-    # Output GRACE months file
+    # verify directories
     base_dir = pathlib.Path(base_dir).expanduser().absolute()
-    grace_months_file = base_dir.joinpath('GRACE_months.txt')
+    if OUTPUT_DIRECTORY is None:
+        OUTPUT_DIRECTORY = base_dir
+    # recursively create output directory if not currently existing
+    OUTPUT_DIRECTORY = pathlib.Path(OUTPUT_DIRECTORY).expanduser().absolute()
+    if not OUTPUT_DIRECTORY.exists():
+        OUTPUT_DIRECTORY.mkdir(mode=MODE, parents=True, exist_ok=True)
+    # Output GRACE months file
+    grace_months_file = OUTPUT_DIRECTORY.joinpath('GRACE_months.txt')
     fid = grace_months_file.open(mode='w', encoding='utf8')
 
     # Initial parameters
@@ -202,6 +218,13 @@ def arguments():
         default=gravtk.utilities.get_cache_path(ensure_exists=False),
         help='Working data directory',
     )
+    parser.add_argument(
+        '--output-directory',
+        '-O',
+        type=pathlib.Path,
+        default=gravtk.utilities.get_cache_path(ensure_exists=False),
+        help='Output directory for index file',
+    )
     # GRACE/GRACE-FO data release
     parser.add_argument(
         '--release',
@@ -231,7 +254,12 @@ def main():
     args, _ = parser.parse_known_args()
 
     # run GRACE/GRACE-FO months program
-    grace_months_index(args.directory, DREL=args.release, MODE=args.mode)
+    grace_months_index(
+        args.directory,
+        DREL=args.release,
+        OUTPUT_DIRECTORY=args.output_directory,
+        MODE=args.mode,
+    )
 
 
 # run main program

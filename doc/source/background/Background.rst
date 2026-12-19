@@ -13,25 +13,29 @@ The information is organized into separate sections, which can be read in any or
 
     .. grid-item-card::  Measurement Principle
       :text-align: center
-      :link: ./Measurement-Principle.html
+      :link: Measurement-Principle
+      :link-type: doc
 
       :material-outlined:`scale;5em`
 
     .. grid-item-card::  Spherical Harmonics
       :text-align: center
-      :link: ./Spherical-Harmonics.html
+      :link: Spherical-Harmonics
+      :link-type: doc
 
       :octicon:`globe;5em`
 
     .. grid-item-card::  Love Numbers
       :text-align: center
-      :link: ./Love-Numbers.html
+      :link: Love-Numbers
+      :link-type: doc
 
       :material-outlined:`favorite_border;5em`
 
     .. grid-item-card::  GRACE Data Products
       :text-align: center
-      :link: ./GRACE-Data-Products.html
+      :link: GRACE-Data-Products
+      :link-type: doc
 
       :material-outlined:`data_object;5em`
 
@@ -40,25 +44,29 @@ The information is organized into separate sections, which can be read in any or
 
     .. grid-item-card::  Geocenter Variations
       :text-align: center
-      :link: ./Geocenter-Variations.html
+      :link: Geocenter-Variations
+      :link-type: doc
 
       :material-outlined:`swap_vertical_circle;5em`
 
     .. grid-item-card::  Spatial Maps
       :text-align: center
-      :link: ./Spatial-Maps.html
+      :link: Spatial-Maps
+      :link-type: doc
 
       :material-outlined:`travel_explore;5em`
 
     .. grid-item-card::  Time Series Analysis
       :text-align: center
-      :link: ./Time-Series-Analysis.html
+      :link: Time-Series-Analysis
+      :link-type: doc
 
       :material-outlined:`line_axis;5em`
 
     .. grid-item-card::  Glossary
       :text-align: center
-      :link: ./Glossary.html
+      :link: Glossary
+      :link-type: doc
 
       :material-outlined:`format_list_bulleted;5em`
 

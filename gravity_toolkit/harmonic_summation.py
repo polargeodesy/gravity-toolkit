@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 harmonic_summation.py
-Written by Tyler Sutterley (08/2026)
+Written by Tyler Sutterley (12/2026)
 
 Returns the spatial field for a series of spherical harmonics
 
@@ -30,6 +30,7 @@ PROGRAM DEPENDENCIES:
     units.py: class for converting spherical harmonic data to specific units
 
 UPDATE HISTORY:
+    Updated 12/2026: use functions from the math module
     Updated 08/2026: change assertions to value errors
     Updated 07/2026: use np.einsum for spherical harmonic summations
         use np.radians to convert from degrees to radians
@@ -48,13 +49,19 @@ UPDATE HISTORY:
 """
 
 import numpy as np
-from gravity_toolkit.associated_legendre import plm_holmes
-from gravity_toolkit.gauss_weights import gauss_weights
+from gravity_toolkit.math import gauss_weights, plm_holmes
 from gravity_toolkit.units import units
 
 
 def harmonic_summation(
-    clm1, slm1, lon, lat, LMIN=0, LMAX=60, MMAX=None, PLM=None
+    clm1,
+    slm1,
+    lon,
+    lat,
+    LMIN=0,
+    LMAX=60,
+    MMAX=None,
+    PLM=None,
 ):
     """
     Converts data from spherical harmonic coefficients to a spatial field
@@ -122,7 +129,14 @@ def harmonic_summation(
 
 
 def harmonic_transform(
-    clm1, slm1, lon, lat, LMIN=0, LMAX=60, MMAX=None, PLM=None
+    clm1,
+    slm1,
+    lon,
+    lat,
+    LMIN=0,
+    LMAX=60,
+    MMAX=None,
+    PLM=None,
 ):
     """
     Converts data from spherical harmonic coefficients to a spatial field
@@ -290,5 +304,12 @@ def stokes_summation(
 
     # return the spatial field
     return harmonic_summation(
-        clm, slm, lon, lat, LMIN=LMIN, LMAX=LMAX, MMAX=MMAX, PLM=PLM
+        clm,
+        slm,
+        lon,
+        lat,
+        LMIN=LMIN,
+        LMAX=LMAX,
+        MMAX=MMAX,
+        PLM=PLM,
     )

@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 gen_stokes.py
-Written by Tyler Sutterley (09/2026)
+Written by Tyler Sutterley (12/2026)
 
 Converts data from the spatial domain to spherical harmonic coefficients
 
@@ -44,6 +44,7 @@ PROGRAM DEPENDENCIES:
         and filters the GRACE/GRACE-FO coefficients for striping errors
 
 UPDATE HISTORY:
+    Updated 12/2026: use functions from the math module
     Updated 09/2026: allocate for and then fill output spherical harmonics
     Updated 07/2026: use np.einsum for spherical harmonic summations
         use np.radians to convert from degrees to radians
@@ -79,9 +80,9 @@ UPDATE HISTORY:
 """
 
 import numpy as np
-import gravity_toolkit.units
+from gravity_toolkit.math import plm_holmes
+from gravity_toolkit.units import units
 import gravity_toolkit.harmonics
-from gravity_toolkit.associated_legendre import plm_holmes
 
 
 def gen_stokes(
@@ -166,7 +167,7 @@ def gen_stokes(
     # calculate integration factors for theta and phi
     # Multiplying sin(th) with differentials of theta and phi
     # to calculate the integration factor at each latitude
-    factors = gravity_toolkit.units(lmax=LMAX)
+    factors = units(lmax=LMAX)
     int_fact = np.zeros((nlat))
     if isinstance(UNITS, (list, np.ndarray)):
         # custom units

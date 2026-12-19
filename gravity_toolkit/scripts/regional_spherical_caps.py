@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 regional_spherical_caps.py
-Written by Tyler Sutterley (05/2023)
+Written by Tyler Sutterley (12/2026)
 
 Computes and outputs spherical harmonics for set of regional spherical caps
     from a file listing the coordinates of each spherical cap center
@@ -54,6 +54,7 @@ PROGRAM DEPENDENCIES:
     utilities.py: download and management utilities for files
 
 UPDATE HISTORY:
+    Updated 12/2026: use functions from the math module
     Updated 05/2023: use pathlib to define and operate on paths
     Updated 02/2023: use love numbers class with additional attributes
     Updated 01/2023: refactored associated legendre polynomials
@@ -180,7 +181,7 @@ def regional_spherical_caps(
     # colatitude of the spherical cap centers
     th = np.radians(90.0 - lat)
     # Legendre polynomials of the spherical caps
-    PLM, dPLM = gravtk.plm_holmes(LMAX, np.cos(th))
+    PLM, dPLM = gravtk.math.plm_holmes(LMAX, np.cos(th))
 
     # index file listing spherical caps used in region
     # open index file for spherical harmonic file names

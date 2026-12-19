@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 calc_sensitivity_kernel.py
-Written by Tyler Sutterley (08/2026)
+Written by Tyler Sutterley (12/2026)
 
 Calculates spatial sensitivity kernels through a least-squares mascon procedure
 
@@ -53,8 +53,6 @@ PYTHON DEPENDENCIES:
     numpy: Scientific Computing Tools For Python
         https://numpy.org
         https://numpy.org/doc/stable/user/numpy-for-matlab-users.html
-    scipy: Scientific Tools for Python
-        https://scipy.org
     netCDF4: Python interface to the netCDF C library
         https://unidata.github.io/netcdf4-python/netCDF4/index.html
     h5py: Pythonic interface to the HDF5 binary data format.
@@ -93,6 +91,10 @@ REFERENCES:
         https://doi.org/10.1029/2009GL039401
 
 UPDATE HISTORY:
+    Updated 12/2026: use stacked column arrays of harmonics
+        solve for the sensitivity kernels of all harmonics at once
+        fix conversion of mascon kernels when fitting geoid coefficients
+        moved solve functions from mascon scripts to math module
     Updated 08/2026: use default file logger for valid and failed program runs
     Updated 05/2023: use pathlib to define and operate on paths
     Updated 04/2023: add options for least-squares solver
@@ -158,7 +160,6 @@ import pathlib
 import argparse
 import traceback
 import numpy as np
-import scipy.linalg
 import gravity_toolkit as gravtk
 
 
@@ -229,7 +230,7 @@ def calc_sensitivity_kernel(
 
     # Calculating the Gaussian smoothing for radius RAD
     if RAD != 0:
-        wt = 2.0 * np.pi * gravtk.gauss_weights(RAD, LMAX)
+        wt = 2.0 * np.pi * gravtk.math.gauss_weights(RAD, LMAX)
         gw_str = f'_r{RAD:0.0f}km'
     else:
         # else = 1
@@ -286,117 +287,50 @@ def calc_sensitivity_kernel(
     # clear mascon list variable
     del mascon_list
 
-    # Calculating the number of cos and sin harmonics between LMIN and LMAX
-    # taking into account MMAX (if MMAX == LMAX then LMAX-MMAX=0)
-    n_harm = np.int64(
-        LMAX**2 - LMIN**2 + 2 * LMAX + 1 - (LMAX - MMAX) ** 2 - (LMAX - MMAX)
-    )
-
-    # Initialing harmonics for least squares fitting
-    # mascon kernel
-    M_lm = np.zeros((n_harm, n_mas))
-    # mascon kernel converted to output unit
-    MA_lm = np.zeros((n_harm, n_mas))
-    # sensitivity kernel
-    A_lm = np.zeros((n_harm, n_mas))
-    # Initializing conversion factors
-    # factor for converting to smoothed coefficients of mass
-    fact = np.zeros((n_harm))
-    # factor for converting back into geoid coefficients
-    fact_inv = np.zeros((n_harm))
-    # smoothing factor
-    wt_lm = np.zeros((n_harm))
-
-    # ii is a counter variable for building the mascon column array
-    ii = 0
-    # Creating column array of clm/slm coefficients
-    # Order is [C00...C6060,S11...S6060]
-    # Switching between Cosine and Sine Stokes
-    for cs, csharm in enumerate(['clm', 'slm']):
-        # copy cosine and sin harmonics
-        mascon_harm = getattr(mascon_Ylms, csharm)
-        # for each spherical harmonic degree
-        # +1 to include LMAX
-        for l in range(LMIN, LMAX + 1):
-            # for each spherical harmonic order
-            # Sine Stokes for (m=0) = 0
-            mm = np.min([MMAX, l])
-            # +1 to include l or MMAX (whichever is smaller)
-            for m in range(cs, mm + 1):
-                # Mascon Spherical Harmonics
-                M_lm[ii, :] = np.copy(mascon_harm[l, m, :])
-                # degree dependent factor to convert to mass
-                fact[ii] = (2.0 * l + 1.0) / (1.0 + LOVE.kl[l])
-                # degree dependent factor to convert from mass
-                coeff_inv = 0.75 / (np.pi * rho_e * rad_e**3)
-                fact_inv[ii] = coeff_inv * (1.0 + LOVE.kl[l]) / (2.0 * l + 1.0)
-                # degree dependent smoothing
-                wt_lm[ii] = np.copy(wt[l])
-                # add 1 to counter
-                ii += 1
+    # Creating column arrays of clm/slm coefficients
+    # Order is [C(LMIN)0...CLL, S(LMIN)1...SLL]
+    l, _, _ = gravtk.harmonics.stacked_indices(LMAX, mmax=MMAX, lmin=LMIN)
+    # Mascon Spherical Harmonics
+    M_lm = mascon_Ylms.stack(lmin=LMIN, lmax=LMAX, mmax=MMAX)
+    # degree dependent factor to convert to mass
+    fact = (2.0 * l + 1.0) / (1.0 + LOVE.kl[l])
+    # degree dependent factor to convert from mass
+    coeff_inv = 0.75 / (np.pi * rho_e * rad_e**3)
+    fact_inv = coeff_inv * (1.0 + LOVE.kl[l]) / (2.0 * l + 1.0)
+    # degree dependent smoothing
+    wt_lm = wt[l]
 
     # Converting mascon coefficients to fit method
     if FIT_METHOD == 1:
         # Fitting Sensitivity Kernel as mass coefficients
-        # converting M_lm to mass coefficients of the kernel
-        for i in range(n_harm):
-            MA_lm[i, :] = M_lm[i, :] * wt_lm[i] * fact[i]
         fit_factor = wt_lm * fact
         inv_fit_factor = np.copy(fact_inv)
     elif FIT_METHOD == 2:
         # Fitting Sensitivity Kernel as geoid coefficients
-        for i in range(n_harm):
-            MA_lm[:, :] = M_lm[i, :] * wt_lm[i]
-        fit_factor = wt_lm * np.ones((n_harm))
-        inv_fit_factor = np.ones((n_harm))
+        fit_factor = np.copy(wt_lm)
+        inv_fit_factor = np.ones_like(wt_lm)
+    # mascon kernel converted to output unit
+    # (h: harmonic, k: mascon)
+    MA_lm = np.einsum('h,hk->hk', fit_factor, M_lm)
 
     # Fitting the sensitivity kernel from the input kernel
-    for i in range(n_harm):
-        # setting kern_i equal to 1 for d/o
-        kern_i = np.zeros((n_harm))
-        # converting to mass coefficients if specified
-        kern_i[i] = 1.0 * fit_factor[i]
-        # spherical harmonics solution for the
-        # mascon sensitivity kernels
-        if SOLVER == 'inv':
-            kern_lm = np.dot(np.linalg.inv(MA_lm), kern_i)
-        elif SOLVER == 'lstsq':
-            kern_lm = np.linalg.lstsq(MA_lm, kern_i, rcond=-1)[0]
-        elif SOLVER in ('gelsd', 'gelsy', 'gelss'):
-            kern_lm, res, rnk, s = scipy.linalg.lstsq(
-                MA_lm, kern_i, lapack_driver=SOLVER
-            )
-        # calculate the sensitivity kernel for each mascon
-        for k in range(n_mas):
-            A_lm[i, k] = kern_lm[k] * total_area[k]
+    # solving for all harmonics at once (each column is a harmonic
+    # set to 1 and converted to mass coefficients if specified)
+    # kern_lm is (mascon, harmonic)
+    kern_lm = gravtk.math.solve(MA_lm, np.diag(fit_factor), SOLVER=SOLVER)
+    # calculate the sensitivity kernel for each mascon
+    # inv_fit_factor: normalize from mass harmonics
+    A_lm = np.einsum('kh,k,h->hk', kern_lm, total_area, inv_fit_factor)
     # free up larger variables
-    del M_lm, MA_lm, wt_lm, fact, fact_inv, fit_factor
+    del M_lm, MA_lm, kern_lm, wt_lm, fact, fact_inv, fit_factor
 
     # reshaping harmonics of sensitivity kernel to LMAX+1,MMAX+1
     # calculating the spatial sensitivity kernel of each mascon
     # kernel calculated as outlined in Tiwari (2009) and Jacobs (2012)
     # Initializing output sensitivity kernel (both spatial and Ylms)
-    kern_Ylms = gravtk.harmonics(lmax=LMAX, mmax=MMAX)
-    kern_Ylms.clm = np.zeros((LMAX + 1, MMAX + 1, n_mas))
-    kern_Ylms.slm = np.zeros((LMAX + 1, MMAX + 1, n_mas))
+    # deconstructing the mascon column arrays
+    kern_Ylms = gravtk.harmonics.unstack(A_lm, LMAX, mmax=MMAX, lmin=LMIN)
     kern_Ylms.time = np.copy(total_area)
-    # counter variable for deconstructing the mascon column arrays
-    ii = 0
-    # Switching between Cosine and Sine Stokes
-    for cs, csharm in enumerate(['clm', 'slm']):
-        # for each spherical harmonic degree
-        # +1 to include LMAX
-        for l in range(LMIN, LMAX + 1):
-            # for each spherical harmonic order
-            # Sine Stokes for (m=0) = 0
-            mm = np.min([MMAX, l])
-            # +1 to include l or MMAX (whichever is smaller)
-            for m in range(cs, mm + 1):
-                # inv_fit_factor: normalize from mass harmonics
-                temp = getattr(kern_Ylms, csharm)
-                temp[l, m, :] = inv_fit_factor[ii] * A_lm[ii, :]
-                # add 1 to counter
-                ii += 1
     # free up larger variables
     del A_lm, inv_fit_factor
 
@@ -455,7 +389,7 @@ def calc_sensitivity_kernel(
 
         # Computing plms for converting to spatial domain
         theta = np.radians(90.0 - grid.lat)
-        PLM, dPLM = gravtk.plm_holmes(LMAX, np.cos(theta))
+        PLM, dPLM = gravtk.math.plm_holmes(LMAX, np.cos(theta))
 
         # for each mascon
         for k in range(n_mas):

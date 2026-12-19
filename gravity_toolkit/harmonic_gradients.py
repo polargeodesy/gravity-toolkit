@@ -2,7 +2,7 @@
 """
 harmonic_gradients.py
 Original IDL code calc_grad.pro written by Sean Swenson
-Adapted by Tyler Sutterley (07/2026)
+Adapted by Tyler Sutterley (12/2026)
 
 Calculates the zonal and meridional gradients of a scalar field
 from a series of spherical harmonics
@@ -29,6 +29,7 @@ PROGRAM DEPENDENCIES:
         Legendre functions
 
 UPDATE HISTORY:
+    Updated 12/2026: use functions from the math module
     Updated 07/2026: use np.einsum for spherical harmonic summations
         use np.radians to convert from degrees to radians
     Updated 03/2023: improve typing for variables in docstrings
@@ -42,9 +43,7 @@ UPDATE HISTORY:
 
 from __future__ import division
 import numpy as np
-from gravity_toolkit.fourier_legendre import legendre_gradient
-from gravity_toolkit.associated_legendre import plm_holmes
-from gravity_toolkit.gauss_weights import gauss_weights
+from gravity_toolkit.math import legendre_gradient, gauss_weights, plm_holmes
 from gravity_toolkit.units import units
 
 

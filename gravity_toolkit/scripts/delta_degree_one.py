@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 delta_degree_one.py
-Written by Tyler Sutterley (07/2026)
+Written by Tyler Sutterley (12/2026)
 
 Calculates degree 1 errors using GRACE coefficients of degree 2 and greater,
     and ocean bottom pressure variations from OMCT/MPIOM
@@ -147,6 +147,8 @@ REFERENCES:
         https://doi.org/10.1029/2005GL025305
 
 UPDATE HISTORY:
+    Updated 12/2026: use np.einsum to calculate I-matrix and degree 1 legendre
+        moved solve functions from degree one scripts to math module
     Updated 07/2026: use np.einsum for spherical harmonic summations
         use np.radians to convert from degrees to radians
     Updated 10/2023: generalize mission variable to be GRACE/GRACE-FO
@@ -193,14 +195,12 @@ from __future__ import print_function
 
 import sys
 import os
-import re
 import time
 import logging
 import pathlib
 import argparse
 import traceback
 import numpy as np
-import scipy.linalg
 import gravity_toolkit as gravtk
 
 
@@ -333,7 +333,7 @@ def delta_degree_one(
     dphi = np.radians(dlon)
     dth = np.radians(dlat)
     # longitude and colatitude in radians
-    phi = np.radians(landsea.lon[np.newaxis, :])
+    phi = np.radians(np.squeeze(landsea.lon))
     th = np.radians(90.0 - np.squeeze(landsea.lat))
     # create land function
     land_function = np.zeros((nlon, nlat), dtype=np.float64)
@@ -345,7 +345,7 @@ def delta_degree_one(
     ocean_function = 1.0 - land_function
 
     # Calculating Legendre Polynomials using Holmes and Featherstone relation
-    PLM, dPLM = gravtk.plm_holmes(LMAX, np.cos(th))
+    PLM, dPLM = gravtk.math.plm_holmes(LMAX, np.cos(th))
 
     # calculate spherical harmonics of ocean function to degree 1
     # mass is equivalent to 1 cm ocean height change
@@ -363,7 +363,7 @@ def delta_degree_one(
 
     # Gaussian Smoothing (Jekeli, 1981)
     if RAD != 0:
-        wt = 2.0 * np.pi * gravtk.gauss_weights(RAD, LMAX)
+        wt = 2.0 * np.pi * gravtk.math.gauss_weights(RAD, LMAX)
     else:
         # else = 1
         wt = np.ones((LMAX + 1))
@@ -513,44 +513,17 @@ def delta_degree_one(
         'l,l,lmh->lmh', dfactor, wt, PLM[: LMAX + 1, : MMAX + 1, :]
     )
 
-    # Initializing 3x3 I-Parameter matrix
-    # (see equations 12 and 13 of Swenson et al., 2008)
-    IMAT = np.zeros((3, 3))
-    # I-Parameter matrix accounts for the fact that the GRACE data only
-    # includes spherical harmonic degrees greater than or equal to 2
-    # C10, C11, S11
-    PC10 = np.einsum('h...,p...->ph...', P10, m_phi[0, :].real)
-    PC11 = np.einsum('h...,p...->ph...', P11, m_phi[1, :].real)
-    PS11 = np.einsum('h...,p...->ph...', P11, m_phi[1, :].imag)
-    # C10: C10, C11, S11
-    IMAT[0, 0] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC10, ocean_function, PC10
-    )
-    IMAT[1, 0] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC10, ocean_function, PC11
-    )
-    IMAT[2, 0] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC10, ocean_function, PS11
-    )
-    # C11: C10, C11, S11
-    IMAT[0, 1] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC11, ocean_function, PC10
-    )
-    IMAT[1, 1] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC11, ocean_function, PC11
-    )
-    IMAT[2, 1] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC11, ocean_function, PS11
-    )
-    # S11: C10, C11, S11
-    IMAT[0, 2] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PS11, ocean_function, PC10
-    )
-    IMAT[1, 2] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PS11, ocean_function, PC11
-    )
-    IMAT[2, 2] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PS11, ocean_function, PS11
+    # Legendre Polynomials for C10, C11, S11
+    P1 = np.zeros((3, nlon, nlat))
+    P1[0] = np.einsum('h...,p...->ph...', P10, m_phi[0, :].real)
+    P1[1] = np.einsum('h...,p...->ph...', P11, m_phi[1, :].real)
+    P1[2] = np.einsum('h...,p...->ph...', P11, m_phi[1, :].imag)
+
+    # I-Parameter matrix (see equations 12 and 13 of Swenson et al., 2008)
+    # accounts for the fact that the GRACE data only includes
+    # spherical harmonic degrees greater than or equal to 2
+    IMAT = norm * np.einsum(
+        'h,iph,ph,jph->ji', int_fact, P1, ocean_function, P1
     )
 
     # iterate solutions: if not single iteration
@@ -587,15 +560,12 @@ def delta_degree_one(
     # calculate G matrix parameters through a summation of each latitude
     # summation of integration factors, Legendre polynomials,
     # (convolution of order and harmonics) and the ocean mass at t
-    G.C10 = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC10, ocean_function, rmass
+    G1 = np.einsum(
+        'h...,iph...,ph...,ph...->i...', int_fact, P1, ocean_function, rmass
     )
-    G.C11 = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC11, ocean_function, rmass
-    )
-    G.S11 = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PS11, ocean_function, rmass
-    )
+    G.C10 = norm * G1[0]
+    G.C11 = norm * G1[1]
+    G.S11 = norm * G1[2]
 
     # calculate degree one solution for each iteration (or single if not)
     while (eps > eps_max) and (n_iter < max_iter):
@@ -709,14 +679,7 @@ def delta_degree_one(
         # this is mathematically equivalent to an iterative procedure
         # whereby the initial degree one coefficients are used to update
         # the G Matrix until (C10, C11, S11) converge
-        if SOLVER == 'inv':
-            DMAT = np.dot(np.linalg.inv(IMAT), (CMAT - GMAT))
-        elif SOLVER == 'lstsq':
-            DMAT = np.linalg.lstsq(IMAT, (CMAT - GMAT), rcond=-1)[0]
-        elif SOLVER in ('gelsd', 'gelsy', 'gelss'):
-            DMAT, res, rnk, s = scipy.linalg.lstsq(
-                IMAT, (CMAT - GMAT), lapack_driver=SOLVER
-            )
+        DMAT = gravtk.math.solve(IMAT, (CMAT - GMAT), SOLVER=SOLVER)
         # save geocenter for iteration and time t
         iteration.C10[n_iter] = DMAT[0] / dfactor[1]
         iteration.C11[n_iter] = DMAT[1] / dfactor[1]

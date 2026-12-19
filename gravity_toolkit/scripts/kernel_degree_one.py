@@ -1,10 +1,12 @@
 #!/usr/bin/env python
 """
 kernel_degree_one.py
-Written by Tyler Sutterley (07/2026)
+Written by Tyler Sutterley (12/2026)
 
 Calculates the sensitivity of geocenter calculations for each degree and order
-Can be used to estimate the geocenter uncertainties for sets of harmonics
+Can be used to calculate geocenter variations by convolving spherical harmonics
+    with the kernel, and to estimate the geocenter uncertainties for sets of
+    harmonics (see kernel_degree_one_error.py)
 
 Relation between Geocenter Motion in mm and Normalized Geoid Coefficients
     X = sqrt(3)*a*C11
@@ -20,22 +22,39 @@ Meaning that kl is defined so that the (l == 1) terms describe the offset
     between the (center of mass of the surface mass + deformed solid Earth)
     and the (center of figure of the deformed solid Earth surface)
 
-Surface density change at any given location is a combination of its
-    land and ocean components (after the atmosphere has been removed)
+The degree one inversion of Swenson et al. (2008) and Sutterley and
+    Velicogna (2019) is linear in the input spherical harmonics:
 
-S[theta,phi] = L[theta,phi]*S[theta,phi] + O[theta,phi]*S[theta,phi]
-    where S is the surface mass density at colatitude theta and longitude phi
-    L is the land function (L==1 if land)
-    O is the ocean function (O==1 if ocean)
+    D = I^-1 (C(Y) - G(Y))
 
-S can be described as a summation of global spherical harmonics
-    with both land and ocean components
+    where I is the 3x3 ocean-function I-matrix
+    C is the eustatic (land water) degree one component
+    G is the ocean mass degree one component from degrees 2 and greater
 
-If assumed that all degrees are known except the geocenter:
-    condition with 2 equations and 3 unknowns (global C10, C11, S11)
+Both C and G are linear functionals of the harmonics Y, so the solution
+    can be written as a single (n_harm x 3) sensitivity kernel K:
 
-The effects of gravitational self-attraction can be considered
-    (e.g. from terrestrial hydrology and ice sheet melt)
+    D[d] = sum_k K[k,d] Y[k]
+
+    where K[k,d] = I^-1 (C_k - G_k) / dfactor[1] is the change in geocenter
+    coefficient d (C10, C11, S11) for a unit change in harmonic k
+    (both in fully-normalized geodesy units)
+
+The kernel is ordered as [C10, C11, C20, ..., CLL, S11, S21, ..., SLL]
+    The degree 1 entries are land-side only (the initial or iterated geocenter
+    used for the land mass); the degree 2+ entries include both the land
+    and ocean sides
+
+Input harmonics to convolve_degree_one should be prepared in the same way
+    as in calc_degree_one.py and monte_carlo_degree_one.py
+    (GIA, atmospheric jump and auxiliary fields removed, filtered if
+    specified, with degree 1 set to the initial land-side geocenter).
+    The degree 1 terms of the removed fields must be restored afterwards,
+    and the temporal mean removed
+
+NOTE: with sea level fingerprints, the sea level equation solver stops when
+    it converges (relative eps of 1e-4), which differs between inputs.
+    The fingerprint kernel is therefore linear to roughly that tolerance
 
 COMMAND LINE OPTIONS:
     --help: list the command line options
@@ -50,10 +69,6 @@ COMMAND LINE OPTIONS:
         3: Wang et al. (2012) values from PREM with hard sediment
         4: Wang et al. (2012) values from PREM with soft sediment
     -k X, --kl X: Degree 1 Gravitational Load Love number
-    -F X, --format X: Output data format
-        ascii
-        netCDF4
-        HDF5
     -s X, --solver X: Least squares solver for degree one solutions
         inv: matrix inversion
         lstsq: least squares solution
@@ -70,28 +85,18 @@ COMMAND LINE OPTIONS:
 PYTHON DEPENDENCIES:
     numpy: Scientific Computing Tools For Python
         https://numpy.org
-    dateutil: powerful extensions to datetime
-        https://dateutil.readthedocs.io/en/stable/
     netCDF4: Python interface to the netCDF C library
         https://unidata.github.io/netcdf4-python/netCDF4/index.html
-    h5py: Pythonic interface to the HDF5 binary data format.
-        https://www.h5py.org/
-    future: Compatibility layer between Python 2 and Python 3
-        http://python-future.org/
 
 PROGRAM DEPENDENCIES:
     read_love_numbers.py: reads Load Love Numbers from Han and Wahr (1995)
     associated_legendre.py: Computes fully normalized associated
         Legendre polynomials
     gauss_weights.py: Computes the Gaussian weights as a function of degree
-    ocean_stokes.py: converts a land-sea mask to a series of spherical harmonics
     gen_stokes.py: converts a spatial field into a series of spherical harmonics
     sea_level_equation.py: pseudo-spectral sea level equation solver
     geocenter.py: converts between spherical harmonics and geocenter variations
     units.py: class for converting GRACE/GRACE-FO Level-2 data to specific units
-    harmonics.py: class for processing GRACE/GRACE-FO spherical harmonic data
-    destripe_harmonics.py: calculates the decorrelation (destriping) filter
-        and filters the GRACE/GRACE-FO coefficients for striping errors
     spatial.py: class for reading, writing and processing spatial data
     utilities.py: download and management utilities for files
 
@@ -107,6 +112,13 @@ REFERENCES:
         https://doi.org/10.1029/2007JB005338
 
 UPDATE HISTORY:
+    Updated 12/2026: calculate the (n_harm x 3) sensitivity kernel directly
+        fixes ordering of degree one harmonics excluded from the ocean mass
+        fixes normalization of the kernel and love numbers for fingerprints
+        add functions to convolve harmonics with the kernel
+        output file of kernel replaces file of pairwise covariances
+        add sensitivity of degree one to ocean model degree one
+        use new structured netCDF4 output function from geoid-toolkit
     Updated 07/2026: use np.einsum for spherical harmonic summations
         use np.radians to convert from degrees to radians
     Updated 06/2024: use wrapper to importlib for optional dependencies
@@ -126,22 +138,29 @@ UPDATE HISTORY:
     Written 11/2021
 """
 
-from __future__ import print_function
+from __future__ import annotations
 
 import sys
 import os
-import re
-import time
 import logging
 import pathlib
 import argparse
 import traceback
+import collections
 import numpy as np
-import scipy.linalg
 import gravity_toolkit as gravtk
 
 # attempt imports
 netCDF4 = gravtk.utilities.import_dependency('netCDF4')
+
+__all__ = [
+    'kernel_degree_one',
+    'land_kernel',
+    'land_feedback',
+    'ocean_kernel',
+    'convolve_degree_one',
+    'read_kernel',
+]
 
 
 # PURPOSE: keep track of threads
@@ -156,7 +175,7 @@ def info(args):
     logger.info(f'process id: {os.getpid():d}')
 
 
-# PURPOSE: calculate a geocenter time-series
+# PURPOSE: calculate the degree one sensitivity kernel
 def kernel_degree_one(
     base_dir,
     LMAX,
@@ -164,7 +183,7 @@ def kernel_degree_one(
     MMAX=None,
     LOVE_NUMBERS=0,
     LOVE_K1=None,
-    SOLVER=None,
+    SOLVER='lstsq',
     FINGERPRINT=False,
     EXPANSION=None,
     LANDMASK=None,
@@ -178,206 +197,182 @@ def kernel_degree_one(
     # list object of output files for file logs (full path)
     output_files = []
 
+    # expansion used for the Legendre polynomials (and Love numbers)
+    if EXPANSION is None:
+        EXPANSION = LMAX
+
+    # list object of output files for file logs (full path)
+    output_files = []
+
+    # output attributes for netCDF files
+    attributes = dict(ROOT=collections.OrderedDict())
+    # add attributes for software information
+    attributes['ROOT']['software_reference'] = gravtk.version.project_name
+    attributes['ROOT']['software_version'] = gravtk.version.full_version
+    reference = f'Output from {pathlib.Path(sys.argv[0]).name}'
+    attributes['ROOT']['reference'] = reference
+    # global variables of NetCDF file
+    attributes['ROOT']['title'] = 'Geocenter sensitivity kernel'
+    attributes['ROOT']['creator_name'] = (
+        'Tyler C. Sutterley and Isabella Velicogna'
+    )
+    attributes['ROOT']['creator_email'] = 'tsutterl@uw.edu and isabella@uci.edu'
+    attributes['ROOT']['creator_url'] = (
+        'https://www.ess.uci.edu/~velicogna/index.html'
+    )
+    attributes['ROOT']['reference'] = 'https://doi.org/10.3390/rs11182108'
+    attributes['ROOT']['creator_type'] = 'group'
+    attributes['ROOT']['creator_institution'] = (
+        'University of Washington; University of California, Irvine'
+    )
+    attributes['ROOT']['source'] = 'derived'
+    attributes['ROOT']['title'] = 'Geocenter sensitivity kernel'
+    attributes['ROOT']['summary'] = (
+        'Sensitivity of geocenter coefficients to each spherical harmonic '
+        'degree and order.  Geocenter coefficients represent the '
+        'largest-scale variability of hydrologic, cryospheric, and solid '
+        'Earth processes.'
+    )
+    project = []
+    project.append('NASA Gravity Recovery And Climate Experiment (GRACE)')
+    project.append('GRACE Follow-On (GRACE-FO)')
+    attributes['ROOT']['project'] = ', '.join(project)
+    attributes['ROOT']['processing_level'] = 3
+    ack = []
+    ack.append('GRACE is a joint mission of NASA (USA) and DLR (Germany)')
+    ack.append('GRACE-FO is a joint mission of NASA (USA) and GFZ (Germany)')
+    attributes['ROOT']['acknowledgement'] = ', '.join(ack)
+    keywords = []
+    keywords.append('GRACE')
+    keywords.append('GRACE-FO')
+    keywords.append('Spherical Harmonic Model')
+    keywords.append('Gravitational Field')
+    keywords.append('Geopotential')
+    keywords.append('Time Variable Gravity')
+    keywords.append('Mass Transport')
+    keywords.append('Satellite Geodesy')
+    attributes['ROOT']['keywords'] = ', '.join(keywords)
+    vocabulary = 'NASA Global Change Master Directory (GCMD) Science Keywords'
+    attributes['ROOT']['keywords_vocabulary'] = vocabulary
+
     # read load love numbers
     LOVE = gravtk.load_love_numbers(
-        EXPANSION, LOVE_NUMBERS=LOVE_NUMBERS, REFERENCE='CF', FORMAT='class'
+        EXPANSION,
+        LOVE_NUMBERS=LOVE_NUMBERS,
+        REFERENCE='CF',
+        FORMAT='class',
     )
+    # add attributes for earth model and love numbers
+    attributes['ROOT']['earth_model'] = LOVE.model
+    attributes['ROOT']['earth_love_numbers'] = LOVE.citation
+    attributes['ROOT']['reference_frame'] = LOVE.reference
     # set gravitational load love number to a specific value
     if LOVE_K1:
         LOVE.kl[1] = np.copy(LOVE_K1)
-    # minimum spherical harmonic degree
-    LMIN = 1
+    attributes['ROOT']['love_number_k1'] = LOVE.kl[1]
     # maximum spherical harmonic order
     if not MMAX:
         MMAX = np.copy(LMAX)
+    order_str = f'M{MMAX:d}' if MMAX and (MMAX != LMAX) else ''
+    # add attributes for LMAX and MMAX
+    attributes['ROOT']['max_degree'] = LMAX
+    attributes['ROOT']['max_order'] = MMAX
 
-    # Calculating the number of cos and sin harmonics between LMIN and LMAX
-    # taking into account MMAX (if MMAX == LMAX then LMAX-MMAX=0)
-    n_harm = np.int64(
-        LMAX**2 - LMIN**2 + 2 * LMAX + 1 - (LMAX - MMAX) ** 2 - (LMAX - MMAX)
-    )
-
-    # Earth Parameters
-    factors = gravtk.units(lmax=LMAX).harmonic(*LOVE)
-    rho_e = factors.rho_e  # Average Density of the Earth [g/cm^3]
-    rad_e = factors.rad_e  # Average Radius of the Earth [cm]
-    l = factors.l
     # Factor for converting to Mass SH
-    dfactor = factors.get('cmwe')
+    factors = gravtk.units(lmax=LMAX).harmonic(*LOVE)
+    dfactor = factors.cmwe
+    # add attributes for earth parameters
+    attributes['ROOT']['dfactor'] = dfactor[1]
+    attributes['ROOT']['earth_radius'] = f'{factors.rad_e:0.3f} cm'
+    attributes['ROOT']['earth_density'] = f'{factors.rho_e:0.3f} g/cm^3'
+    attributes['ROOT']['earth_gravity_constant'] = f'{factors.GM:0.3f} cm^3/s^2'
 
-    # Read Smoothed Ocean and Land Functions
-    # Open the land-sea NetCDF file for reading
+    # read land-sea mask
     landsea = gravtk.spatial().from_netCDF4(
         LANDMASK, date=False, varname='LSMASK'
     )
-    # degree spacing and grid dimensions
-    # will create GRACE spatial fields with same dimensions
+    attributes['ROOT']['land_mask'] = pathlib.Path(LANDMASK).name
+    # get spatial paramters from land-sea mask
     dlon, dlat = landsea.spacing
     nlat, nlon = landsea.shape
-    # spatial parameters in radians
     dphi = np.radians(dlon)
     dth = np.radians(dlat)
-    # longitude and colatitude in radians
-    phi = np.radians(landsea.lon[np.newaxis, :])
+    phi = np.radians(np.squeeze(landsea.lon))
     th = np.radians(90.0 - np.squeeze(landsea.lat))
-    # create land function
+    # land function (land and island levels) and ocean function
     land_function = np.zeros((nlon, nlat), dtype=np.float64)
-    # extract land function from file
-    # combine land and island levels for land function
     indx, indy = np.nonzero((landsea.data.T >= 1) & (landsea.data.T <= 3))
     land_function[indx, indy] = 1.0
-    # calculate ocean function from land function
     ocean_function = 1.0 - land_function
 
-    # Calculating Legendre Polynomials using Holmes and Featherstone relation
-    # calculate up to degree and order of spherical harmonic expansion for SLF
-    PLM, dPLM = gravtk.plm_holmes(EXPANSION, np.cos(th))
-
-    # calculate spherical harmonics of ocean function to degree 1
-    # mass is equivalent to 1 cm ocean height change
-    # eustatic ratio = -land total/ocean total
-    ocean_Ylms = gravtk.gen_stokes(
-        ocean_function,
-        landsea.lon,
-        landsea.lat,
-        UNITS=1,
-        LMIN=0,
-        LMAX=1,
-        LOVE=LOVE,
-        PLM=PLM[:2, :2, :],
-    )
+    # Legendre polynomials up to the expansion
+    PLM, dPLM = gravtk.math.plm_holmes(EXPANSION, np.cos(th))
 
     # Gaussian Smoothing (Jekeli, 1981)
     if RAD != 0:
-        wt = 2.0 * np.pi * gravtk.gauss_weights(RAD, LMAX)
+        wt = 2.0 * np.pi * gravtk.math.gauss_weights(RAD, LMAX)
         gw_str = f'_r{RAD:0.0f}km'
+        attributes['ROOT']['smoothing_radius'] = f'{RAD:0.0f} km'
     else:
         # else = 1
         wt = np.ones((LMAX + 1))
         gw_str = ''
 
-    # Calculating cos/sin of phi arrays
-    # output [m,phi]
-    m = np.arange(0, MMAX + 1)
-    # Integration factors (solid angle)
-    int_fact = np.sin(th) * dphi * dth
+    # solution attributes
+    attributes['ROOT']['solver'] = SOLVER
+    if FINGERPRINT:
+        attributes['ROOT']['eustatic_sea_level'] = 'self_attraction_and_loading'
+        attributes['ROOT']['expansion'] = EXPANSION
+        slf_str = '_SLF'
+    else:
+        attributes['ROOT']['eustatic_sea_level'] = 'uniform_redistribution'
+        slf_str = ''
+
+    # column array indices
+    l, m, cs = gravtk.harmonics.stacked_indices(LMAX, mmax=MMAX, lmin=1)
+    n_harm = len(l)
+    # factor converting each harmonic to smoothed mass
+    fit_factor = dfactor[l] * wt[l]
+
     # 4-pi normalization
     norm = 1.0 / (4.0 * np.pi)
-    # calculating cos(m*phi) and sin(m*phi) using Euler's formula
-    m_phi = np.exp(1j * np.einsum('m...,p...->mp...', m, phi))
-
-    # Legendre polynomials for degree 1
-    P10 = np.squeeze(PLM[1, 0, :])
-    P11 = np.squeeze(PLM[1, 1, :])
-
-    # Initializing 3x3 I-Parameter matrix
-    # (see equations 12 and 13 of Swenson et al., 2008)
-    IMAT = np.zeros((3, 3))
-    # I-Parameter matrix accounts for the fact that the GRACE data only
-    # includes spherical harmonic degrees greater than or equal to 2
-    # C10, C11, S11
-    PC10 = np.einsum('h...,p...->ph...', P10, m_phi[0, :].real)
-    PC11 = np.einsum('h...,p...->ph...', P11, m_phi[1, :].real)
-    PS11 = np.einsum('h...,p...->ph...', P11, m_phi[1, :].imag)
-    # C10: C10, C11, S11
-    IMAT[0, 0] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC10, ocean_function, PC10
-    )
-    IMAT[1, 0] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC10, ocean_function, PC11
-    )
-    IMAT[2, 0] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC10, ocean_function, PS11
-    )
-    # C11: C10, C11, S11
-    IMAT[0, 1] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC11, ocean_function, PC10
-    )
-    IMAT[1, 1] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC11, ocean_function, PC11
-    )
-    IMAT[2, 1] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PC11, ocean_function, PS11
-    )
-    # S11: C10, C11, S11
-    IMAT[0, 2] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PS11, ocean_function, PC10
-    )
-    IMAT[1, 2] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PS11, ocean_function, PC11
-    )
-    IMAT[2, 2] = norm * np.einsum(
-        'h...,ph...,ph...,ph...->...', int_fact, PS11, ocean_function, PS11
+    # normalized integration factors (solid angle)
+    int_fact = norm * np.sin(th) * dphi * dth
+    # cos(m*phi) and sin(m*phi) using Euler's formula
+    mm = np.arange(0, MMAX + 1)
+    m_phi = np.exp(1j * np.einsum('m,p->mp', mm, phi))
+    # degree one functions (C10, C11, S11)
+    P10 = PLM[1, 0, :]
+    P11 = PLM[1, 1, :]
+    P1 = np.zeros((3, nlon, nlat))
+    P1[0] = np.einsum('h,p->ph', P10, m_phi[0, :].real)
+    P1[1] = np.einsum('h,p->ph', P11, m_phi[1, :].real)
+    P1[2] = np.einsum('h,p->ph', P11, m_phi[1, :].imag)
+    # truncate legendre polynomials to degree and order
+    plm = np.einsum(
+        'lmh...,h...->lmh...', PLM[: LMAX + 1, : MMAX + 1, :], int_fact
     )
 
-    # output flag for using sea level fingerprints
-    slf_str = '_SLF' if FINGERPRINT else ''
-    # output string for both LMAX==MMAX and LMAX != MMAX cases
-    order_str = f'M{MMAX:d}' if (MMAX != LMAX) else ''
+    # I-Parameter matrix (see equations 12 and 13 of Swenson et al., 2008)
+    # accounts for the fact that the GRACE data only includes
+    # spherical harmonic degrees greater than or equal to 2
+    IMAT = np.einsum('h,iph,ph,jph->ji', int_fact, P1, ocean_function, P1)
 
-    # dictionary with output variables
-    output = {}
-    # restructured degree and order
-    output['l'] = np.zeros((n_harm), dtype=np.int32)
-    output['m'] = np.zeros((n_harm), dtype=np.int32)
-    output['cs'] = np.zeros((n_harm), dtype=np.int32)
-    # 1-based index of geocenter
-    output['geocenter'] = 1 + np.arange(3)
-    # Legendre polynomials for each degree and order
-    plm = np.zeros((n_harm, nlat))
-    # cosine and sine factors
-    mphi = np.zeros((n_harm, nlon))
-    # factor for converting to coefficients of mass
-    fit_factor = np.zeros((n_harm))
-    # ii is a counter variable for building the column array
-    ii = 0
-    # Creating column array of clm/slm coefficients
-    # Order is [C00...C6060,S11...S6060]
-    # Switching between Cosine and Sine Stokes
-    for cs, csharm in enumerate(['clm', 'slm']):
-        # for each spherical harmonic degree
-        # +1 to include LMAX
-        for l in range(LMIN, LMAX + 1):
-            # for each spherical harmonic order
-            # Sine Stokes for (m=0) = 0
-            mm = np.min([MMAX, l])
-            # +1 to include l or MMAX (whichever is smaller)
-            for m in range(cs, mm + 1):
-                # copy dimensions
-                output['l'][ii] = l
-                output['m'][ii] = m
-                output['cs'][ii] = cs
-                # legendre polynomials
-                plm[ii, :] = np.copy(PLM[l, m, :])
-                # degree dependent factor to convert to mass
-                fit_factor[ii] = wt[l] * (2.0 * l + 1.0) / (1.0 + LOVE.kl[l])
-                # cosine and sine factors
-                if csharm == 'clm':
-                    mphi[ii, :] = m_phi[m, :].real
-                elif csharm == 'slm':
-                    mphi[ii, :] = m_phi[m, :].imag
-                # add 1 to counter
-                ii += 1
+    # G matrix: ocean mass degree one from degrees 2 and greater
+    W = np.einsum('dph,ph->dph', P1, ocean_function)
+    Wm = np.einsum('dph,mp->dmh', W, m_phi)
+    Wlm = np.einsum('lmh,dmh->dlm', plm, Wm)
+    G = fit_factor * np.where(cs == 0, Wlm.real[:, l, m], Wlm.imag[:, l, m])
+    G[:, l == 1] = 0.0
 
-    # degree one covariance matrix for each geocenter component
-    output['covariance'] = np.zeros((n_harm, n_harm, 3))
-    for i in range(n_harm):
-        # setting kern_i equal to 1 for d/o
-        kern_i = np.zeros((n_harm, nlat))
-        kern_i[i, :] = 1.0 * fit_factor[i]
-        # calculate land mass maps
-        lmass = np.dot(mphi.T, plm * kern_i)
-        # Calculating data matrices
-        # GRACE Eustatic degree 1 from land variations
-        eustatic = gravtk.geocenter()
-        # use sea level fingerprints or eustatic from GRACE land components
-        if FINGERPRINT:
-            # calculate total sea level fingerprint for eustatic component
-            # steps to calculate sea level from GRACE land-water change:
+    # C matrix: eustatic degree one from the land mass
+    C = np.zeros((3, n_harm))
+    if FINGERPRINT:
+        for k in range(n_harm):
+            # unit mass map for harmonic k
+            trig = m_phi[m[k], :].real if (cs[k] == 0) else m_phi[m[k], :].imag
+            lmass = fit_factor[k] * np.einsum('h,p->ph', PLM[l[k], m[k]], trig)
             # 1) calculate total land mass
-            # NOTE: this is an unscaled GRACE estimate that uses the
-            # buffered land function when solving the sea-level equation.
-            # possible improvement using scaled estimate with real coastlines
             land_Ylms = gravtk.gen_stokes(
                 lmass * land_function,
                 landsea.lon,
@@ -389,7 +384,6 @@ def kernel_degree_one(
                 LOVE=LOVE,
             )
             # 2) calculate sea level fingerprints of land mass
-            # use maximum of 3 iterations for computational efficiency
             sea_level = gravtk.sea_level_equation(
                 land_Ylms.clm,
                 land_Ylms.slm,
@@ -397,7 +391,7 @@ def kernel_degree_one(
                 landsea.lat,
                 land_function,
                 LMAX=EXPANSION,
-                LOVE=LOVE_K1,
+                LOVE=LOVE,
                 BODY_TIDE_LOVE=0,
                 FLUID_LOVE=0,
                 ITERATIONS=3,
@@ -417,229 +411,304 @@ def kernel_degree_one(
                 LOVE=LOVE,
             )
             # 4) convert the slf degree 1 harmonics to mass with dfactor
-            eustatic.C10 = slf_Ylms.clm[1, 0] * dfactor[1]
-            eustatic.C11 = slf_Ylms.clm[1, 1] * dfactor[1]
-            eustatic.S11 = slf_Ylms.slm[1, 1] * dfactor[1]
-        else:
-            # steps to calculate eustatic component from GRACE land-water change:
-            # 1) calculate total mass of 1 cm of ocean height (calculated above)
-            # 2) calculate total land mass
-            # NOTE: possible improvement using the sea-level equation to solve
-            # for the spatial pattern of sea level from the land water mass
-            land_Ylms = gravtk.gen_stokes(
-                lmass * land_function,
-                landsea.lon,
-                landsea.lat,
-                UNITS=1,
-                LMIN=0,
-                LMAX=1,
-                PLM=PLM[:2, :2, :],
-                LOVE=LOVE,
-            )
-            # 3) calculate ratio between the total land mass and the total mass
-            # of 1 cm of ocean height (negative as positive land = sea level drop)
-            # this converts the total land change to ocean height change
-            eustatic_ratio = -land_Ylms.clm[0, 0] / ocean_Ylms.clm[0, 0]
-            # 4) scale degree one coefficients of ocean function with ratio
-            # and convert the eustatic degree 1 harmonics to mass with dfactor
-            scale_factor = eustatic_ratio * dfactor[1]
-            eustatic.C10 = ocean_Ylms.clm[1, 0] * scale_factor
-            eustatic.C11 = ocean_Ylms.clm[1, 1] * scale_factor
-            eustatic.S11 = ocean_Ylms.slm[1, 1] * scale_factor
+            C[0, k] = slf_Ylms.clm[1, 0] * dfactor[1]
+            C[1, k] = slf_Ylms.clm[1, 1] * dfactor[1]
+            C[2, k] = slf_Ylms.slm[1, 1] * dfactor[1]
+    else:
+        # spherical harmonics of the ocean function to degree 1
+        ocean_Ylms = gravtk.gen_stokes(
+            ocean_function,
+            landsea.lon,
+            landsea.lat,
+            UNITS=1,
+            LMIN=0,
+            LMAX=1,
+            LOVE=LOVE,
+            PLM=PLM[:2, :2, :],
+        )
+        # total ocean mass
+        ocean_total = dfactor[0] * ocean_Ylms.clm[0, 0]
+        # total land mass
+        d = np.tensordot(m_phi, land_function, axes=(1, 0))
+        land_Ylms = np.einsum('lmh,mh->lm', plm, d)
+        land_total = fit_factor * np.where(
+            cs == 0, land_Ylms.real[l, m], land_Ylms.imag[l, m]
+        )
+        # ratio between the total land mass and the total mass of
+        # 1 cm of ocean height (negative as positive land = sea level drop)
+        eustatic_ratio = -land_total / ocean_total
+        # scale degree one coefficients of ocean function with ratio
+        # and convert the eustatic degree 1 harmonics to mass with dfactor
+        C[0, :] = ocean_Ylms.clm[1, 0] * dfactor[1] * eustatic_ratio
+        C[1, :] = ocean_Ylms.clm[1, 1] * dfactor[1] * eustatic_ratio
+        C[2, :] = ocean_Ylms.slm[1, 1] * dfactor[1] * eustatic_ratio
 
-        # eustatic coefficients of degree 1
-        CMAT = np.array([eustatic.C10, eustatic.C11, eustatic.S11])
+    # degree one solutions for each harmonic converted back to
+    # fully-normalized geodesy units
+    land = gravtk.math.solve(IMAT, C, SOLVER=SOLVER).T / dfactor[1]
+    ocean = gravtk.math.solve(IMAT, G, SOLVER=SOLVER).T / dfactor[1]
 
-        # calculate ocean mass for each degree and order
-        for j in range(n_harm):
-            # setting kern_j equal to 1 for d/o
-            kern_j = np.zeros((n_harm, nlat))
-            # skipping C10, C11 and S11 for ocean mass
-            if j >= 3:
-                kern_j[j, :] = 1.0 * fit_factor[j]
-            # calculate ocean mass maps
-            rmass = np.dot(mphi.T, plm * kern_j)
-            # Allocate for G matrix parameters
-            # G matrix calculates the GRACE ocean mass variations
-            G = gravtk.geocenter()
-            # calculate G matrix parameters through a summation of each latitude
-            # summation of integration factors, Legendre polynomials,
-            # (convolution of order and harmonics) and the ocean mass at t
-            G.C10 = norm * np.einsum(
-                'h...,ph...,ph...,ph...->...',
-                int_fact,
-                PC10,
-                ocean_function,
-                rmass,
-            )
-            G.C11 = norm * np.einsum(
-                'h...,ph...,ph...,ph...->...',
-                int_fact,
-                PC11,
-                ocean_function,
-                rmass,
-            )
-            G.S11 = norm * np.einsum(
-                'h...,ph...,ph...,ph...->...',
-                int_fact,
-                PS11,
-                ocean_function,
-                rmass,
-            )
+    # variable attributes
+    # attributes for degree and order
+    attributes['l'] = {}
+    attributes['m'] = {}
+    attributes['cs'] = {}
+    attributes['l']['long_name'] = 'spherical_harmonic_degree'
+    attributes['l']['units'] = 'Wavenumber'
+    attributes['m']['long_name'] = 'spherical_harmonic_order'
+    attributes['m']['units'] = 'Wavenumber'
+    attributes['cs']['long_name'] = 'cosine/sine harmonics'
+    attributes['cs']['flag_meanings'] = '0: cosine, 1: sine'
+    attributes['cs']['flag_values'] = [0, 1]
+    # attributes for the kernels
+    attributes['land'] = {}
+    attributes['ocean'] = {}
+    attributes['kernel'] = {}
+    attributes['land']['units'] = 'fully_normalized'
+    attributes['land']['long_name'] = (
+        'degree_one_sensitivity_kernel_land_component'
+    )
+    attributes['ocean']['units'] = 'fully_normalized'
+    attributes['ocean']['long_name'] = (
+        'degree_one_sensitivity_kernel_ocean_component'
+    )
+    attributes['kernel']['units'] = 'fully_normalized'
+    attributes['kernel']['long_name'] = 'degree_one_sensitivity_kernel'
+    attributes['kernel']['description'] = (
+        'change in geocenter coefficient for a unit change in each harmonic'
+    )
+    # attributes for I-parameter matrix
+    attributes['IMAT'] = {}
+    attributes['IMAT']['long_name'] = 'I-parameter_matrix'
+    # attributes for geocenter
+    geo = 1 + np.arange(3)
+    attributes['geocenter'] = {}
+    attributes['geocenter']['units'] = '1'
+    attributes['geocenter']['long_name'] = 'Geocenter'
+    attributes['geocenter']['flag_meanings'] = '1: C10, 2: C11, 3: S11'
+    attributes['geocenter']['flag_values'] = [1, 2, 3]
+    attributes['geocenter']['valid_min'] = 1
+    attributes['geocenter']['valid_max'] = 3
 
-            # G Matrix for time t
-            GMAT = np.array([G.C10, G.C11, G.S11])
-            # calculate degree 1 solution for harmonic
-            # this is mathematically equivalent to an iterative procedure
-            # whereby the initial degree one coefficients are used to update
-            # the G Matrix until (C10, C11, S11) converge
-            if SOLVER == 'inv':
-                DMAT = np.dot(np.linalg.inv(IMAT), (CMAT - GMAT))
-            elif SOLVER == 'lstsq':
-                DMAT = np.linalg.lstsq(IMAT, (CMAT - GMAT), rcond=-1)[0]
-            elif SOLVER in ('gelsd', 'gelsy', 'gelss'):
-                DMAT, res, rnk, s = scipy.linalg.lstsq(
-                    IMAT, (CMAT - GMAT), lapack_driver=SOLVER
-                )
-            # normalize covariances and save to matrix
-            output['covariance'][i, j, :] = (
-                rho_e * rad_e * DMAT / (4.0 * np.pi * dfactor[1])
-            )
+    # dictionary describing the output netCDF4 structure
+    struct = dict(
+        dimensions={'lm': n_harm, 'row': 3, 'col': 3},
+        variables={
+            'l': ('lm',),
+            'm': ('lm',),
+            'cs': ('lm',),
+            'geocenter': ('col',),
+            'land': ('lm', 'col'),
+            'ocean': ('lm', 'col'),
+            'kernel': ('lm', 'col'),
+            'IMAT': ('row', 'col'),
+        },
+    )
+
+    # output variables for netCDF4 file
+    output = dict(
+        l=l,
+        m=m,
+        cs=cs,
+        geocenter=geo,
+        land=land,
+        ocean=ocean,
+        kernel=land - ocean,
+        IMAT=IMAT,
+    )
 
     # save to file with all descriptor flags
-    args = ('COV', LMAX, order_str, gw_str, slf_str, 'nc')
+    args = ('KERNEL', LMAX, order_str, gw_str, slf_str, 'nc')
     FILE = DIRECTORY.joinpath('{0}_L{1:d}{2}{3}{4}.{5}'.format(*args))
-    ncdf_covariance(output, FILENAME=FILE)
+    gravtk.geocenter.to_netCDF4(
+        FILE,
+        output,
+        attributes,
+        struct,
+    )
     # change the permissions mode
     FILE.chmod(mode=MODE)
-
     # return the list of output files
     output_files.append(FILE)
     return output_files
 
 
-# PURPOSE: Write spherical harmonic covariance coefficients to file
-def ncdf_covariance(output, **kwargs):
+# PURPOSE: effective kernel for single or iterated solutions
+def land_kernel(kernel: dict, ITERATIVE: bool = False):
     """
-    Writes spherical harmonic covariance coefficients to netCDF4 files
+    Sensitivity kernel for single or converged iterative solutions
 
-    Arguments
-    ---------
-    output: dictionary with output variables
+    For the iterative solution, the land-side degree one terms are replaced
+    by the geocenter solution itself:
 
-    Keyword arguments
-    -----------------
-    FILENAME: netCDF4 filename
-    UNITS: spherical harmonic units
-    TITLE: title attribute of dataset
-    CLOBBER: will overwrite an existing netCDF4 file
-    DATE: harmonics have date information
+        D = K2 Y + B D  ->  D = (I - B)^-1 K2 Y
+
+    where B is the land-side kernel for degree one and K2 is the kernel for
+    degrees 2 and greater. Constant offsets from removing the temporal mean
+    within each iteration cancel once the final solution is demeaned
+
+    Parameters
+    ----------
+    kernel: dict
+        Kernel parameters from ``read_kernel``
+    ITERATIVE: bool, default False
+        Return the kernel for a converged iterative solution
+
+    Returns
+    -------
+    K: np.ndarray
+        (n_harm, 3) sensitivity kernel
     """
-    # get logger
-    logger = logging.getLogger(__name__)
-    # set default keyword arguments
-    kwargs.setdefault('FILENAME', None)
-    kwargs.setdefault('UNITS', 'Geodesy_Normalization')
-    kwargs.setdefault('TITLE', None)
-    kwargs.setdefault('DATE', True)
-    kwargs.setdefault('CLOBBER', True)
+    K = np.copy(kernel['kernel'])
+    if not ITERATIVE:
+        return K
+    B = land_feedback(kernel)
+    # zero out degree 1 coefficients
+    l = kernel['l']
+    K[l == 1, :] = 0.0
+    # calculate sensitivity kernel
+    return np.linalg.solve(np.eye(3) - B, K.T).T
 
-    # setting NetCDF clobber attribute
-    clobber = 'w' if kwargs['CLOBBER'] else 'a'
-    # opening netCDF file for writing
-    fileID = netCDF4.Dataset(kwargs['FILENAME'], clobber, format='NETCDF4')
 
-    # Calculating the number of cos and sin harmonics up to LMAX
-    # taking into account MMAX (if MMAX == LMAX then LMAX-MMAX=0)
-    n_harm, _, n_geo = output['covariance'].shape
+# PURPOSE: land-side degree one feedback of the sensitivity kernel
+def land_feedback(kernel: dict):
+    """
+    Land-side kernel for the degree one harmonics, mapping the input degree
+    one coefficients onto the degree one solution (D = B D_in)
 
-    # Defining the netCDF dimensions
-    fileID.createDimension('lm', n_harm)
-    fileID.createDimension('geocenter', n_geo)
+    Parameters
+    ----------
+    kernel: dict
+        Kernel parameters from ``read_kernel``
 
-    # defining the netCDF variables
-    nc = {}
-    # degree and order
-    nc['l'] = fileID.createVariable('l', 'i', ('lm',))
-    nc['m'] = fileID.createVariable('m', 'i', ('lm',))
-    nc['cs'] = fileID.createVariable('cs', 'i', ('lm',))
-    nc['geocenter'] = fileID.createVariable('geocenter', 'i', ('geocenter',))
-    # spherical harmonics
-    nc['covariance'] = fileID.createVariable(
-        'covariance', 'd', ('lm', 'lm', 'geocenter')
-    )
+    Returns
+    -------
+    B: np.ndarray
+        (3, 3) land-side degree one kernel
+    """
+    l, m, cs = kernel['l'], kernel['m'], kernel['cs']
+    # indices of C10, C11 and S11 within the column array
+    (C10,) = np.flatnonzero((l == 1) & (m == 0) & (cs == 0))
+    (C11,) = np.flatnonzero((l == 1) & (m == 1) & (cs == 0))
+    (S11,) = np.flatnonzero((l == 1) & (m == 1) & (cs == 1))
+    # output land-side degree one kernel
+    B = np.zeros((3, 3))
+    B[:, 0] = kernel['kernel'][C10, :]
+    B[:, 1] = kernel['kernel'][C11, :]
+    B[:, 2] = kernel['kernel'][S11, :]
+    return B
 
-    # filling netCDF variables
-    for key, val in output.items():
-        nc[key][:] = val.copy()
 
-    # Defining attributes for degree and order
-    nc['l'].long_name = 'spherical_harmonic_degree'  # SH degree long name
-    nc['l'].units = 'Wavenumber'  # SH degree units
-    nc['m'].long_name = 'spherical_harmonic_order'  # SH order long name
-    nc['m'].units = 'Wavenumber'  # SH order units
-    nc['cs'].long_name = 'cosine/sine harmonics'
-    # Defining attributes for harmonics
-    nc['covariance'].long_name = 'spherical_harmonic_covariance'
-    nc['covariance'].units = kwargs['UNITS']
-    # defining attributes for geocenter
-    nc['geocenter'].units = '1'
-    nc['geocenter'].long_name = 'Geocenter'
-    nc['geocenter'].flag_meanings = '1: C10, 2: C11, 3: S11'
-    nc['geocenter'].flag_values = [1, 2, 3]
-    nc['geocenter'].valid_min = 1
-    nc['geocenter'].valid_max = 3
+# PURPOSE: sensitivity of degree one to ocean model degree one
+def ocean_kernel(kernel: dict, ITERATIVE: bool = False):
+    """
+    Sensitivity of the degree one solution to the degree one coefficients
+    of an ocean bottom pressure model (OBP - GAD), which enter the
+    eustatic term of the inversion directly
 
-    # global variables of NetCDF file
-    fileID.creator_name = 'Tyler C. Sutterley and Isabella Velicogna'
-    fileID.creator_email = 'tsutterl@uw.edu and isabella@uci.edu'
-    fileID.creator_url = 'https://www.ess.uci.edu/~velicogna/index.html'
-    fileID.reference = 'https://doi.org/10.3390/rs11182108'
-    fileID.creator_type = 'group'
-    fileID.creator_institution = (
-        'University of Washington; University of California, Irvine'
-    )
-    fileID.history = 'Created at UC Irvine'
-    fileID.source = 'derived'
-    fileID.title = 'Geocenter covariance'
-    fileID.summary = (
-        'Geocenter covariance coefficients.  Geocenter '
-        'coefficients represent the largest-scale variability of '
-        'hydrologic, cryospheric, and solid Earth processes.'
-    )
-    project = []
-    project.append('NASA Gravity Recovery And Climate Experiment (GRACE)')
-    project.append('GRACE Follow-On (GRACE-FO)')
-    fileID.project = ', '.join(project)
-    fileID.processing_level = 3
-    ack = []
-    ack.append('GRACE is a joint mission of NASA (USA) and DLR (Germany)')
-    ack.append('GRACE-FO is a joint mission of NASA (USA) and GFZ (Germany)')
-    fileID.acknowledgement = ', '.join(ack)
-    keywords = []
-    keywords.append('GRACE')
-    keywords.append('GRACE-FO')
-    keywords.append('Spherical Harmonic Model')
-    keywords.append('Gravitational Field')
-    keywords.append('Geopotential')
-    keywords.append('Time Variable Gravity')
-    keywords.append('Mass Transport')
-    keywords.append('Satellite Geodesy')
-    fileID.keywords = ', '.join(keywords)
-    vocabulary = 'NASA Global Change Master Directory (GCMD) Science Keywords'
-    fileID.keywords_vocabulary = vocabulary
-    # add software information
-    fileID.software_reference = gravtk.version.project_name
-    fileID.software_version = gravtk.version.full_version
-    # date created
-    fileID.date_created = time.strftime('%Y-%m-%d', time.localtime())
+        D = I^-1 OBP  (single)
+        D = (I - B)^-1 I^-1 OBP  (converged iterative)
 
-    # Output netCDF structure information
-    logger.info(kwargs['FILENAME'])
-    logger.info(list(fileID.variables.keys()))
+    Parameters
+    ----------
+    kernel: dict
+        Kernel parameters from ``read_kernel``
+    ITERATIVE: bool, default False
+        Return the kernel for a converged iterative solution
 
-    # Closing the netCDF file
-    fileID.close()
+    Returns
+    -------
+    S: np.ndarray
+        (3, 3) sensitivity matrix mapping (C10, C11, S11) of the ocean model
+        onto (C10, C11, S11) of the degree one solution
+    """
+    S = np.linalg.inv(kernel['IMAT'])
+    if not ITERATIVE:
+        return S
+    B = land_feedback(kernel)
+    return np.linalg.solve(np.eye(3) - B, S)
+
+
+# PURPOSE: calculate degree one by convolving harmonics with the kernel
+def convolve_degree_one(Ylms, kernel: dict, ITERATIVE: bool = False):
+    """
+    Calculates degree one coefficients by convolving spherical harmonics
+    with the degree one sensitivity kernel
+
+    Parameters
+    ----------
+    Ylms: gravity_toolkit.harmonics
+        Spherical harmonics prepared as for the degree one inversion
+        (GIA, atmospheric jump and auxiliary fields removed). For the single
+        solution, the degree 1 terms are the initial land-side geocenter
+        (e.g. seasonal land water model minus removed degree 1 fields)
+    kernel: dict
+        Kernel parameters from ``read_kernel``
+    ITERATIVE: bool, default False
+        Calculate the converged iterative solution
+
+    Returns
+    -------
+    DEG1: gravity_toolkit.geocenter
+        degree one coefficients (fully-normalized), before restoring the
+        removed degree 1 fields and before removing the temporal mean
+    """
+    LMAX = int(np.max(kernel['l']))
+    MMAX = int(np.max(kernel['m']))
+    K = land_kernel(kernel, ITERATIVE=ITERATIVE)
+    y = Ylms.stack(lmin=1, lmax=LMAX, mmax=MMAX)
+    D = np.einsum('kd,k...->d...', K, y)
+    # build dictionary of geocenter coefficients
+    d = dict(C10=D[0], C11=D[1], S11=D[2])
+    if getattr(Ylms, 'time', None) is not None:
+        d['time'] = np.copy(Ylms.time)
+    if getattr(Ylms, 'month', None) is not None:
+        d['month'] = np.copy(Ylms.month)
+    # convert into geocenter object and return
+    return gravtk.geocenter().from_dict(d)
+
+
+# PURPOSE: read degree one sensitivity kernel from file
+def read_kernel(FILENAME):
+    """
+    Reads the degree one sensitivity kernel from a netCDF4 file
+
+    Parameters
+    ----------
+    FILENAME: str or pathlib.Path
+        netCDF4 filename
+
+    Returns
+    -------
+    kernel: dict
+        degree one sensitivity kernel and file attributes
+    """
+    # output data and attributes
+    kernel, attributes = dict(), dict()
+    # netCDF4 dimensions and variables to extract
+    _dimensions = ('l', 'm', 'cs')
+    _variables = ('kernel', 'land', 'ocean', 'IMAT')
+    # read netCDF4 file
+    with netCDF4.Dataset(FILENAME, mode='r') as fileID:
+        # get netCDF4 dimensions
+        for key in _dimensions:
+            kernel[key] = np.array(fileID.variables[key][:], dtype='i8')
+        # get netCDF4 variables and variable attributes
+        for key in _variables:
+            kernel[key] = np.array(fileID.variables[key][:])
+            attributes[key] = {}
+            for att in fileID.variables[key].ncattrs():
+                attributes[key][att] = fileID.variables[key].getncattr(att)
+        # get root level attributes
+        attributes['ROOT'] = {}
+        for att in fileID.ncattrs():
+            attributes['ROOT'][att] = fileID.getncattr(att)
+    # degree one conversion factor and love number
+    kernel['dfactor'] = attributes['ROOT'].get('dfactor')
+    kernel['kl'] = attributes['ROOT'].get('love_number_k1')
+    # output attributes
+    kernel['attributes'] = attributes
+    return kernel
 
 
 # PURPOSE: create argument parser
@@ -703,15 +772,6 @@ def arguments():
         type=float,
         default=0,
         help='Gaussian smoothing radius (km)',
-    )
-    # input data format (ascii, netCDF4, HDF5)
-    parser.add_argument(
-        '--format',
-        '-F',
-        type=str,
-        default='netCDF4',
-        choices=['ascii', 'netCDF4', 'HDF5'],
-        help='Input data format for ocean models',
     )
     # least squares solver
     choices = ('inv', 'lstsq', 'gelsd', 'gelsy', 'gelss')

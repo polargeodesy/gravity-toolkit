@@ -38,11 +38,11 @@ def test_podaac_cumulus_download_and_read(username, password):
         # download and read as virtual file object
         FILE = gravtk.utilities.from_http(urls[0], context=None, verbose=True)
     except gravtk.utilities.urllib2.HTTPError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     except (EOFError, gravtk.utilities.urllib2.URLError) as exc:
         pytest.xfail('NASA Earthdata Login Error')
     except ConnectionResetError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     # read as virtual file object
     Ylms = gravtk.read_GRACE_harmonics(FILE, 60)
     keys = ['time', 'start', 'end', 'clm', 'slm', 'eclm', 'eslm', 'header']
@@ -67,9 +67,9 @@ def test_gfz_http_download_and_read():
         # download and read as virtual file object
         FILE = gravtk.utilities.from_http(HOST, verbose=True)
     except gravtk.utilities.urllib2.HTTPError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     except ConnectionResetError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     # read as virtual file object
     Ylms = gravtk.read_GRACE_harmonics(FILE, 60)
     keys = ['time', 'start', 'end', 'clm', 'slm', 'eclm', 'eslm', 'header']
@@ -95,9 +95,9 @@ def test_gfz_ftp_download_and_read():
         # download and read as virtual file object
         FILE = gravtk.utilities.from_ftp(HOST, verbose=True)
     except gravtk.utilities.urllib2.HTTPError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     except ConnectionResetError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     # read as virtual file object
     Ylms = gravtk.read_GRACE_harmonics(FILE, 60)
     keys = ['time', 'start', 'end', 'clm', 'slm', 'eclm', 'eslm', 'header']
@@ -121,9 +121,9 @@ def test_gfz_icgem_costg_download_and_read():
         # download and read as virtual file object
         FILE = gravtk.utilities.from_http(HOST, verbose=True)
     except gravtk.utilities.urllib2.HTTPError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     except ConnectionResetError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     # read as virtual file object
     Ylms = gravtk.read_GRACE_harmonics(FILE, 60)
     keys = ['time', 'start', 'end', 'clm', 'slm', 'eclm', 'eslm', 'header']
@@ -147,9 +147,9 @@ def test_esa_swarm_download_and_read():
         # download as local file object
         gravtk.utilities.from_http(remote_file, local=swarm_file, verbose=True)
     except gravtk.utilities.urllib2.HTTPError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     except ConnectionResetError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     # read the local file
     swarm_file = pathlib.Path(swarm_file).absolute()
     Ylms = gravtk.read_gfc_harmonics(swarm_file)
@@ -179,9 +179,9 @@ def test_itsg_graz_download_and_read():
         # download as local file object
         gravtk.utilities.from_http(HOST, local=HOST[-1], verbose=True)
     except gravtk.utilities.urllib2.HTTPError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     except ConnectionResetError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     # read the local file
     itsg_file = pathlib.Path(HOST[-1]).absolute()
     Ylms = gravtk.read_gfc_harmonics(itsg_file)

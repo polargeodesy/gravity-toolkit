@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 plot_mascon_SLF_iterations.py
-Written by Tyler Sutterley (05/2023)
+Written by Tyler Sutterley (12/2026)
 
 CALLING SEQUENCE:
     python plot_mascon_SLF_iterations.py --start 4 --end 230
@@ -14,8 +14,14 @@ COMMAND LINE OPTIONS:
     -E X, --end X: ending GRACE month for time series
     -M X, --missing X: Missing GRACE months in time series
     -s, --scenarios: Run with all sea level scenarios
+    --distribution X: Distribution of the uncertainties for the perturbations
+        normal: uncertainties are one standard deviation
+        uniform: uncertainties are half-widths of a uniform distribution
+    --seed X: Seed for the random number generator
 
 UPDATE HISTORY:
+    Updated 12/2026: add options for the distribution of perturbations
+        and the seed of the random number generator
     Updated 05/2023: split S2 tidal aliasing terms into GRACE and GRACE-FO eras
         edit monte carlo regression function to use orders and cycles keywords
         use fit module for getting tidal aliasing terms
@@ -88,7 +94,15 @@ filepath = pathlib.Path(filename).absolute().parent
 
 # PURPOSE: plot and calculate effects of SLF on mascon time series
 def plot_mascon_SLF_iterations(
-    base_dir, PROC, DREL, START_MON, END_MON, MISSING, SCENARIOS=False
+    base_dir,
+    PROC,
+    DREL,
+    START_MON,
+    END_MON,
+    MISSING,
+    SCENARIOS=False,
+    DISTRIBUTION='normal',
+    SEED=None,
 ):
     # directory setup
     mascon_dir = base_dir.joinpath('GRACE', 'mascons')
@@ -221,6 +235,8 @@ def plot_mascon_SLF_iterations(
     alpha = 1.0 - CONF
     # monte carlo regression runs
     RUNS = 20000
+    # random number generator for the perturbations
+    rng = np.random.default_rng(SEED)
 
     # GRACE data release and months
     GAP = [
@@ -563,6 +579,8 @@ def plot_mascon_SLF_iterations(
                     CYCLES=[0.5, 1.0],
                     TERMS=TERMS,
                     RUNS=RUNS,
+                    DISTRIBUTION=DISTRIBUTION,
+                    SEED=rng,
                     RMS=False,
                     CONF=CONF,
                 )
@@ -657,6 +675,8 @@ def plot_mascon_SLF_iterations(
                 CYCLES=[0.5, 1.0],
                 TERMS=TERMS,
                 RUNS=RUNS,
+                DISTRIBUTION=DISTRIBUTION,
+                SEED=rng,
                 RMS=False,
                 CONF=CONF,
             )
@@ -673,6 +693,8 @@ def plot_mascon_SLF_iterations(
                 CYCLES=[0.5, 1.0],
                 TERMS=TERMS,
                 RUNS=RUNS,
+                DISTRIBUTION=DISTRIBUTION,
+                SEED=rng,
                 RMS=False,
                 CONF=CONF,
             )
@@ -689,6 +711,8 @@ def plot_mascon_SLF_iterations(
                 CYCLES=[0.5, 1.0],
                 TERMS=TERMS,
                 RUNS=RUNS,
+                DISTRIBUTION=DISTRIBUTION,
+                SEED=rng,
                 RMS=False,
                 CONF=CONF,
             )
@@ -705,6 +729,8 @@ def plot_mascon_SLF_iterations(
                 CYCLES=[0.5, 1.0],
                 TERMS=TERMS,
                 RUNS=RUNS,
+                DISTRIBUTION=DISTRIBUTION,
+                SEED=rng,
                 RMS=False,
                 CONF=CONF,
             )
@@ -721,6 +747,8 @@ def plot_mascon_SLF_iterations(
                 CYCLES=[0.5, 1.0],
                 TERMS=TERMS,
                 RUNS=RUNS,
+                DISTRIBUTION=DISTRIBUTION,
+                SEED=rng,
                 RMS=False,
                 CONF=CONF,
             )
@@ -737,6 +765,8 @@ def plot_mascon_SLF_iterations(
                 CYCLES=[0.5, 1.0],
                 TERMS=TERMS,
                 RUNS=RUNS,
+                DISTRIBUTION=DISTRIBUTION,
+                SEED=rng,
                 RMS=False,
                 CONF=CONF,
             )
@@ -1356,6 +1386,8 @@ def monte_carlo_regress(
     atm_error,
     twc_error,
     RUNS=10000,
+    DISTRIBUTION='normal',
+    SEED=None,
     ORDER=0,
     CYCLES=[],
     TERMS=[],
@@ -1428,23 +1460,30 @@ def monte_carlo_regress(
     # Taking the diagonal components of the cov matrix
     hdiag = np.diag(Hinv)
 
+    # random number generator (seed or existing generator)
+    rng = np.random.default_rng(SEED)
     for i in range(0, RUNS):
         # allocate for data_simul
         data_simul = np.zeros((nmax))
-        # create two random values between 0 and 1 for GIA and leakage
-        random_value = np.random.rand(2)
+        # create two random values for GIA and leakage (trend errors)
+        rand = gravtk.math.perturb(rng, 2, DISTRIBUTION=DISTRIBUTION)
         # adding the data_err to each data measurement
-        # the random variable will make error between +/- the data error
-        # assuming data error is uniformly distributed as a worst case
-        # error is between +/- data error
-        gia_error_rand = (1.0 - 2.0 * random_value[0]) * gia_error
-        leakage_error_rand = (1.0 - 2.0 * random_value[1]) * leakage_model
-        satellite_error_rand = (
-            1.0 - 2.0 * np.random.rand(nmax)
-        ) * satellite_error
-        ocean_error_rand = (1.0 - 2.0 * np.random.rand(nmax)) * ocean_error
-        atmosphere_error_rand = (1.0 - 2.0 * np.random.rand(nmax)) * atm_error
-        total_water_error_rand = (1.0 - 2.0 * np.random.rand(nmax)) * twc_error
+        # normal: data errors are one standard deviation
+        # uniform: data errors are half-widths (error between +/- data error)
+        gia_error_rand = rand[0] * gia_error
+        leakage_error_rand = rand[1] * leakage_model
+        # satellite error (from delta harmonics)
+        rand1 = gravtk.math.perturb(rng, nmax, DISTRIBUTION=DISTRIBUTION)
+        satellite_error_rand = rand1 * satellite_error
+        # ocean bottom pressure error
+        rand2 = gravtk.math.perturb(rng, nmax, DISTRIBUTION=DISTRIBUTION)
+        ocean_error_rand = rand2 * ocean_error
+        # atmospheric pressure error
+        rand3 = gravtk.math.perturb(rng, nmax, DISTRIBUTION=DISTRIBUTION)
+        atmosphere_error_rand = rand3 * atm_error
+        # terrestrial water storage error
+        rand4 = gravtk.math.perturb(rng, nmax, DISTRIBUTION=DISTRIBUTION)
+        total_water_error_rand = rand4 * twc_error
         # adding random assessments of each measurement error to data points
         data_simul[:] = (
             d_in
@@ -1459,16 +1498,13 @@ def monte_carlo_regress(
         # Standard Least-Squares fitting (the [0] denotes coefficients output)
         beta_mat[i, :] = np.linalg.lstsq(DMAT, data_simul, rcond=-1)[0]
 
+        # model and model residuals
+        data_model = np.dot(DMAT, beta_mat[i, :])
+        X = data_simul - data_model
+
         # MSE = (1/nu)*sum((Y-X*B)**2)
         # Mean square error (real data - model)^2/DOF
-        MSE = (
-            np.dot(
-                np.transpose(data_simul - np.dot(DMAT, beta_mat[i, :])),
-                (data_simul - np.dot(DMAT, beta_mat[i, :])),
-            )
-            / nu
-        )
-
+        MSE = np.dot(X.T, X) / nu
         # Standard Error (1 STD)
         st_err[i, :] = np.sqrt(MSE * hdiag)
         # beta_err is the error for each coefficient
@@ -1483,17 +1519,10 @@ def monte_carlo_regress(
     # Will add to the mean of the errors from the regressions
     beta_var = np.zeros((n_terms))
     for n in range(n_terms):
-        beta_var[n] = (
-            np.dot(
-                np.transpose(beta_mat[:, n] - beta_mean[n]),
-                beta_mat[:, n] - beta_mean[n],
-            )
-            / RUNS
-        )
+        X = beta_mat[:, n] - beta_mean[n]
+        beta_var[n] = np.dot(X.T, X) / RUNS
         # probability distribution of the regression
-        p_beta = np.exp(-0.5 * (beta_mat[:, n] - beta_mean[n]) ** 2) / np.sqrt(
-            2.0 * np.pi
-        )
+        p_beta = np.exp(-0.5 * np.power(X, 2)) / np.sqrt(2.0 * np.pi)
         # normalize the pdf of beta
         beta_pdf[:, n] = p_beta / np.sum(p_beta)
         # beta_hat is the beta with highest probability
@@ -1630,6 +1659,21 @@ def arguments():
         action='store_true',
         help='Run with all sea level scenarios',
     )
+    # distribution of the Monte Carlo perturbations
+    parser.add_argument(
+        '--distribution',
+        type=str,
+        default='normal',
+        choices=['normal', 'uniform'],
+        help='Distribution of the uncertainties for the perturbations',
+    )
+    # seed for the random number generator
+    parser.add_argument(
+        '--seed',
+        type=int,
+        default=None,
+        help='Seed for the random number generator',
+    )
     # return the parser
     return parser
 
@@ -1649,6 +1693,8 @@ def main():
         args.end,
         args.missing,
         SCENARIOS=args.scenarios,
+        DISTRIBUTION=args.distribution,
+        SEED=args.seed,
     )
 
 

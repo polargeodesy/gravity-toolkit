@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 convert_harmonics.py
-Written by Tyler Sutterley (08/2026)
+Written by Tyler Sutterley (12/2026)
 Converts a file from the spatial domain into the spherical harmonic domain
 
 CALLING SEQUENCE:
@@ -63,6 +63,7 @@ PROGRAM DEPENDENCIES:
     utilities.py: download and management utilities for files
 
 UPDATE HISTORY:
+    Updated 12/2026: use functions from the math module
     Updated 08/2026: use default file logger for valid and failed program runs
     Updated 10/2023: add date argument to specify if data is a time series
     Updated 05/2023: use pathlib to define and operate on paths
@@ -208,7 +209,7 @@ def convert_harmonics(
 
     # calculate associated Legendre polynomials
     th = np.radians(90.0 - input_spatial.lat)
-    PLM, dPLM = gravtk.plm_holmes(LMAX, np.cos(th))
+    PLM, dPLM = gravtk.math.plm_holmes(LMAX, np.cos(th))
 
     # create list of harmonics objects
     Ylms_list = []
