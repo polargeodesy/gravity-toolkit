@@ -21,20 +21,24 @@ The available examples include:
 
     .. grid-item-card::  GRACE Geostrophic Maps
       :text-align: center
-      :link: ../notebooks/GRACE-Geostrophic-Maps.html
+      :link: ../notebooks/GRACE-Geostrophic-Maps
+      :link-type: doc
       :link-alt: Plots spatial maps of geostrophic currents from GRACE/GRACE-FO Level-2
 
     .. grid-item-card::  GRACE Harmonic Plots
       :text-align: center
-      :link: ../notebooks/GRACE-Harmonic-Plots.html
+      :link: ../notebooks/GRACE-Harmonic-Plots
+      :link-type: doc
       :link-alt: Plots harmonic coefficients from GRACE/GRACE-FO Level-2 data
 
     .. grid-item-card::  GRACE Spatial Error
       :text-align: center
-      :link: ../notebooks/GRACE-Spatial-Error.html
+      :link: ../notebooks/GRACE-Spatial-Error
+      :link-type: doc
       :link-alt: Estimates the spatial error of GRACE/GRACE-FO Level-2 data
 
     .. grid-item-card::  GRACE Spatial Maps
       :text-align: center
-      :link: ../notebooks/GRACE-Spatial-Maps.html
+      :link: ../notebooks/GRACE-Spatial-Maps
+      :link-type: doc
       :link-alt: Plots spatial maps from GRACE/GRACE-FO Level-2 data

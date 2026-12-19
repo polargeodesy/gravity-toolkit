@@ -463,7 +463,7 @@ def plot_grid(
     # Add label to the colorbar
     cbar.ax.set_title(CBTITLE, fontsize=13, rotation=0, y=-1.65, va='top')
     cbar.ax.set_xlabel(CBUNITS, fontsize=13, rotation=0, va='center')
-    cbar.ax.xaxis.set_label_coords(1.075, 0.5)
+    cbar.ax.xaxis.set_label_coords(1.085, 0.5)
     # Set the tick levels for the colorbar
     cbar.set_ticks(levels)
     cbar.set_ticklabels([CBFORMAT.format(ct) for ct in levels])

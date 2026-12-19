@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 harmonics.py
-Written by Tyler Sutterley (08/2026)
+Written by Tyler Sutterley (12/2026)
 Contributions by Hugo Lecomte
 
 Spherical harmonic data class for processing GRACE/GRACE-FO Level-2 data
@@ -25,6 +25,9 @@ PROGRAM DEPENDENCIES:
     destripe_harmonics.py: filters spherical harmonics for correlated errors
 
 UPDATE HISTORY:
+    Updated 12/2026: fixed reified functions to be properties again
+        add functions for stacked column arrays of cosine and sine harmonics
+        convert zeros function to be a classmethod
     Updated 08/2026: add file logger for reading and writing files
     Updated 07/2026: add dunder (magic) methods for mathematical operations
         add HTML representation of harmonics class
@@ -95,7 +98,7 @@ UPDATE HISTORY:
     Written 03/2020
 """
 
-from __future__ import print_function, division
+from __future__ import print_function, division, annotations
 
 import re
 import io
@@ -112,7 +115,7 @@ from gravity_toolkit.time import adjust_months, calendar_to_grace
 from gravity_toolkit.destripe_harmonics import destripe_harmonics
 from gravity_toolkit.read_gfc_harmonics import read_gfc_harmonics
 from gravity_toolkit.read_GRACE_harmonics import read_GRACE_harmonics
-from gravity_toolkit.utilities import import_dependency, reify, html_repr
+from gravity_toolkit.utilities import import_dependency, html_repr
 
 # attempt imports
 geoidtk = import_dependency('geoid_toolkit')
@@ -1412,30 +1415,28 @@ class harmonics(object):
         temp.update_dimensions()
         return temp
 
-    def zeros(self, lmax=None, mmax=None, nt=None):
+    @classmethod
+    def zeros(cls, lmax: int, mmax=None, nt=None):
         """
         Create an empty ``harmonics`` object
         """
-        # assign maximum degree and order
-        if lmax is not None:
-            self.lmax = np.int64(lmax)
-        if mmax is not None:
-            self.mmax = np.int64(mmax)
         # use default maximum order
-        if self.mmax is None:
-            self.mmax = np.copy(self.lmax)
-        # assign variables to self
+        if mmax is None:
+            mmax = np.copy(lmax)
+        # allocate for output harmonics
+        temp = cls(lmax=int(lmax), mmax=int(mmax))
+        # assign variables to temp
         if nt is not None:
-            self.clm = np.zeros((self.lmax + 1, self.mmax + 1, nt))
-            self.slm = np.zeros((self.lmax + 1, self.mmax + 1, nt))
-            self.time = np.zeros((nt))
-            self.month = np.zeros((nt), dtype=int)
+            temp.clm = np.zeros((temp.lmax + 1, temp.mmax + 1, nt))
+            temp.slm = np.zeros((temp.lmax + 1, temp.mmax + 1, nt))
+            temp.time = np.zeros((nt))
+            temp.month = np.zeros((nt), dtype=int)
         else:
-            self.clm = np.zeros((self.lmax + 1, self.mmax + 1))
-            self.slm = np.zeros((self.lmax + 1, self.mmax + 1))
+            temp.clm = np.zeros((temp.lmax + 1, temp.mmax + 1))
+            temp.slm = np.zeros((temp.lmax + 1, temp.mmax + 1))
         # assign degree and order fields
-        self.update_dimensions()
-        return self
+        temp.update_dimensions()
+        return temp
 
     def zeros_like(self):
         """
@@ -1599,6 +1600,127 @@ class harmonics(object):
         # assign degree and order fields
         temp.update_dimensions()
         # return the expanded harmonics object
+        return temp
+
+    @staticmethod
+    def stacked_indices(lmax: int, mmax: int | None = None, lmin: int = 0):
+        """
+        Degree, order and cosine/sine flags for a stacked column array
+        of spherical harmonics ordered as
+        ``[C(lmin)0, ..., Clmax lmax, S(lmin)1, ..., Slmax lmax]``
+
+        Parameters
+        ----------
+        lmax: int
+            Maximum spherical harmonic degree
+        mmax: int or NoneType, default None
+            Maximum spherical harmonic order
+        lmin: int, default 0
+            Minimum spherical harmonic degree
+
+        Returns
+        -------
+        l: np.ndarray
+            spherical harmonic degree
+        m: np.ndarray
+            spherical harmonic order
+        cs: np.ndarray
+            cosine (0) or sine (1) harmonic
+        """
+        mmax = lmax if mmax is None else mmax
+        l, m, cs = [], [], []
+        for c in (0, 1):
+            for ll in range(lmin, lmax + 1):
+                # sine harmonics for order 0 are not included
+                for mm in range(c, min(mmax, ll) + 1):
+                    l.append(ll)
+                    m.append(mm)
+                    cs.append(c)
+        return np.array(l), np.array(m), np.array(cs)
+
+    def stack(
+        self, lmin: int = 0, lmax: int | None = None, mmax: int | None = None
+    ):
+        """
+        Stack cosine and sine harmonics into a column array ordered as
+        ``[C(lmin)0, ..., Clmax lmax, S(lmin)1, ..., Slmax lmax]``
+        (see ``stacked_indices``), keeping any trailing dimension
+
+        Parameters
+        ----------
+        lmin: int, default 0
+            Minimum spherical harmonic degree
+        lmax: int or NoneType, default None
+            Maximum spherical harmonic degree (default ``self.lmax``)
+        mmax: int or NoneType, default None
+            Maximum spherical harmonic order (default ``self.mmax``)
+
+        Returns
+        -------
+        ylm: np.ndarray
+            stacked column array of harmonics
+        """
+        # check if the harmonics are flattened and expand if necessary
+        if self.flattened:
+            date = getattr(self, 'time', None) is not None
+            temp = self.expand(date=date)
+            return temp.stack(lmin=lmin, lmax=lmax, mmax=mmax)
+        # get the maximum degree and order if not specified
+        lmax = self.lmax if lmax is None else lmax
+        mmax = self.mmax if mmax is None else mmax
+        # get the stacked indices for the specified degree and order range
+        l, m, cs = self.stacked_indices(lmax, mmax=mmax, lmin=lmin)
+        clm = np.asarray(self.clm)[l, m, ...]
+        slm = np.asarray(self.slm)[l, m, ...]
+        mask = (cs == 1).reshape((-1,) + (1,) * (clm.ndim - 1))
+        return np.where(mask, slm, clm)
+
+    @classmethod
+    def unstack(
+        cls,
+        ylm: np.ndarray,
+        lmax: int,
+        mmax: int | None = None,
+        lmin: int = 0,
+    ):
+        """
+        Create a ``harmonics`` object from a stacked column array ordered as
+        ``[C(lmin)0, ..., Clmax lmax, S(lmin)1, ..., Slmax lmax]``
+        (see ``stacked_indices``), keeping any trailing dimension
+
+        Parameters
+        ----------
+        ylm: np.ndarray
+            stacked column array of harmonics
+        lmax: int
+            Maximum spherical harmonic degree
+        mmax: int or NoneType, default None
+            Maximum spherical harmonic order
+        lmin: int, default 0
+            Minimum spherical harmonic degree
+
+        Returns
+        -------
+        Ylms: gravity_toolkit.harmonics
+            spherical harmonics with degrees below ``lmin`` set to zero
+        """
+        mmax = lmax if mmax is None else mmax
+        ylm = np.asarray(ylm)
+        n_harm, *dims = ylm.shape
+        l, m, cs = cls.stacked_indices(lmax, mmax=mmax, lmin=lmin)
+        if n_harm != len(l):
+            raise ValueError(
+                f'Array has {n_harm} harmonics and expected {len(l)} '
+                f'for lmin={lmin}, lmax={lmax}, mmax={mmax}'
+            )
+        # allocate for output harmonics
+        temp = cls(lmax=lmax, mmax=mmax)
+        temp.clm = np.zeros((lmax + 1, mmax + 1, *dims), dtype=ylm.dtype)
+        temp.slm = np.zeros((lmax + 1, mmax + 1, *dims), dtype=ylm.dtype)
+        # fill cosine and sine harmonics
+        cos, sin = (cs == 0), (cs == 1)
+        temp.clm[l[cos], m[cos], ...] = ylm[cos, ...]
+        temp.slm[l[sin], m[sin], ...] = ylm[sin, ...]
         return temp
 
     def index(self, indice, date=True):
@@ -1923,7 +2045,7 @@ class harmonics(object):
         # return the destriped field
         return temp
 
-    @reify
+    @property
     def amplitude(self):
         """
         Degree amplitude of the spherical harmonics
@@ -1967,7 +2089,7 @@ class harmonics(object):
         """Number of dimensions in ``harmonics`` object"""
         return np.ndim(self.clm)
 
-    @reify
+    @property
     def ilm(self):
         """
         Complex form of the spherical harmonics
@@ -2096,6 +2218,8 @@ class harmonics(object):
                 temp.filename = str(self.filename[self.__index__])
             elif isinstance(self.filename, str):
                 temp.filename = copy.copy(self.filename)
+        # copy attributes
+        temp.attributes = copy.deepcopy(self.attributes)
         # add to index
         self.__index__ += 1
         return temp

@@ -16,13 +16,15 @@ Introduction
 
     .. grid-item-card::  Installation
       :text-align: center
-      :link: ./getting_started/Install.html
+      :link: getting_started/Install
+      :link-type: doc
 
       :material-outlined:`download;5em`
 
     .. grid-item-card::  Getting Started
       :text-align: center
-      :link: ./getting_started/Getting-Started.html
+      :link: getting_started/Getting-Started
+      :link-type: doc
 
       :material-outlined:`hiking;5em`
 
@@ -34,25 +36,29 @@ User Guide
 
     .. grid-item-card::  API Reference
       :text-align: center
-      :link: ./api_reference/API-Reference.html
+      :link: api_reference/API-Reference
+      :link-type: doc
 
       :material-outlined:`list_alt;5em`
 
     .. grid-item-card::  Background
       :text-align: center
-      :link: ./background/Background.html
+      :link: background/Background
+      :link-type: doc
 
       :material-outlined:`library_books;5em`
 
     .. grid-item-card::  NASA Earthdata
       :text-align: center
-      :link: ./user_guide/NASA-Earthdata.html
+      :link: user_guide/NASA-Earthdata
+      :link-type: doc
 
       :material-outlined:`satellite_alt;5em`
 
     .. grid-item-card::  Examples
       :text-align: center
-      :link: ./user_guide/Examples.html
+      :link: user_guide/Examples
+      :link-type: doc
 
       :material-outlined:`apps;5em`
 
@@ -64,13 +70,15 @@ Contribute
 
     .. grid-item-card::  Guidelines
       :text-align: center
-      :link: ./getting_started/Contributing.html
+      :link: getting_started/Contributing
+      :link-type: doc
 
       :material-outlined:`groups;5em`
 
     .. grid-item-card::  Code of Conduct
       :text-align: center
-      :link: ./getting_started/Code-of-Conduct.html
+      :link: getting_started/Code-of-Conduct
+      :link-type: doc
 
       :material-outlined:`gavel;5em`
 
@@ -94,25 +102,29 @@ Project Details
 
     .. grid-item-card::  Release Notes
       :text-align: center
-      :link: ./release_notes/Release-Notes.html
+      :link: release_notes/Release-Notes
+      :link-type: doc
 
       :material-outlined:`edit_note;5em`
 
     .. grid-item-card::  Contributors
       :text-align: center
-      :link: ./project/Contributors.html
+      :link: project/Contributors
+      :link-type: doc
 
       :material-outlined:`diversity_1;5em`
 
     .. grid-item-card::  License
       :text-align: center
-      :link: ./project/Licenses.html
+      :link: project/Licenses
+      :link-type: doc
 
       :material-outlined:`balance;5em`
 
     .. grid-item-card::  Citation Information
       :text-align: center
-      :link: ./project/Citations.html
+      :link: project/Citations
+      :link-type: doc
 
       :material-outlined:`alternate_email;5em`
 

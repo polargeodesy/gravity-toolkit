@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """
-run_sea_level_equation.py (08/2026)
+run_sea_level_equation.py (12/2026)
 Solves the sea level equation with the option of including polar motion feedback
 Uses a Clenshaw summation to calculate the spherical harmonic summation
 
@@ -76,6 +76,7 @@ REFERENCES:
         Bollettino di Geodesia e Scienze (1982)
 
 UPDATE HISTORY:
+    Updated 12/2026: use functions from the math module
     Updated 08/2026: use default file logger for valid and failed program runs
     Updated 06/2025: added options to run from input spatial fields
         added attributes for lineage to track input files
@@ -270,7 +271,7 @@ def run_sea_level_equation(
         nt = load_Ylms.shape[2]
 
     # calculate the legendre functions using Holmes and Featherstone relation
-    PLM, dPLM = gravtk.plm_holmes(LMAX, np.cos(th))
+    PLM, dPLM = gravtk.math.plm_holmes(LMAX, np.cos(th))
 
     # allocate for pseudo-spectral sea level equation solver
     sea_level = gravtk.spatial(nlon=nphi, nlat=nth)

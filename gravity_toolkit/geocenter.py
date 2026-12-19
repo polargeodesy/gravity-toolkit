@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 geocenter.py
-Written by Tyler Sutterley (08/2026)
+Written by Tyler Sutterley (12/2026)
 Data class for reading and processing geocenter data
 
 PYTHON DEPENDENCIES:
@@ -15,6 +15,8 @@ PYTHON DEPENDENCIES:
         https://github.com/yaml/pyyaml
 
 UPDATE HISTORY:
+    Updated 12/2026: added zeros and zeros_like functions
+        added a structured netCDF4 writer for geocenter data
     Updated 08/2026: add file logger for reading and writing files
         add ocean and land seasonal geocenter functions
         turn some functions into classmethods to create geocenter objects
@@ -824,6 +826,98 @@ class geocenter(object):
         # return the geocenter harmonics
         return self.from_dict(DEG1)
 
+    # PURPOSE: write structured data fields to a netCDF4 file
+    @staticmethod
+    def to_netCDF4(
+        filename: str | pathlib.Path,
+        output: dict,
+        attributes: dict,
+        struct: dict,
+        mode: str = 'w',
+        **kwargs,
+    ):
+        """
+        Write structured data fields to a netCDF4 file
+
+        Parameters
+        ----------
+        filename: str or pathlib.Path
+            full path of output netCDF4 file
+        output: dict
+            dictionary containing output data arrays
+        attributes: dict
+            dictionary containing file-level and variable attributes
+        struct: dict
+            dictionary containing dimensions and variables
+        mode: str, default 'w'
+            file mode for writing netCDF4 file
+        kwargs: dict
+            additional keyword arguments for ``netCDF4.Dataset``
+        """
+        # get logger
+        logger = logging.getLogger(__name__)
+        # opening netCDF4 file for writing
+        filename = pathlib.Path(filename).expanduser().absolute()
+        fileID = netCDF4.Dataset(
+            filename,
+            mode=mode,
+            format='NETCDF4',
+            **kwargs,
+        )
+        # dictionary with netCDF4 variable objects
+        nc = {}
+
+        # defining the netCDF4 dimensions
+        for dim, val in struct['dimensions'].items():
+            fileID.createDimension(dim, val)
+
+        # defining the netCDF4 variables
+        for var, dimensions in struct['variables'].items():
+            # check if writing to root group or sub-group
+            group, _, key = var.rpartition('/')
+            if group and group not in fileID.groups:
+                ncf = fileID.createGroup(group)
+            elif group:
+                ncf = fileID.groups[group]
+            else:
+                ncf = fileID
+            # check if output variable as fill value
+            # check if output variable has dimensions
+            if hasattr(output[var], 'fill_value'):
+                nc[var] = ncf.createVariable(
+                    key,
+                    output[var].dtype,
+                    dimensions,
+                    fill_value=output[var].fill_value,
+                    zlib=True,
+                )
+            elif output[var].shape:
+                nc[var] = ncf.createVariable(
+                    key,
+                    output[var].dtype,
+                    dimensions,
+                )
+            else:
+                nc[var] = ncf.createVariable(key, output[var].dtype, ())
+            # add data to netCDF4 variable
+            nc[var][:] = output[var].copy()
+            # set netCDF4 attributes for variables
+            for att_name, att_val in attributes[var].items():
+                nc[var].setncattr(att_name, att_val)
+
+        # Defining file-level attributes
+        for att_name, att_val in attributes['ROOT'].items():
+            fileID.setncattr(att_name, att_val)
+        # add attribute for date created
+        fileID.date_created = time.strftime('%Y-%m-%d', time.localtime())
+
+        # Output netCDF4 structure information
+        logger.info(str(filename))
+        logger.info(list(fileID.variables.keys()))
+
+        # Closing the netCDF4 file
+        return fileID.close()
+
     @classmethod
     def land_seasonal(cls, time):
         """
@@ -922,6 +1016,39 @@ class geocenter(object):
             try:
                 val = getattr(self, key)
                 setattr(temp, key, np.copy(val))
+            except AttributeError:
+                pass
+        return temp
+
+    @classmethod
+    def zeros(cls, nt=None):
+        """
+        Create an empty ``geocenter`` object
+        """
+        temp = cls()
+        # assign variables to temp
+        if nt is not None:
+            temp.C10 = np.zeros((nt))
+            temp.C11 = np.zeros((nt))
+            temp.S11 = np.zeros((nt))
+            temp.time = np.zeros((nt))
+            temp.month = np.zeros((nt), dtype=int)
+        else:
+            temp.C10 = 0.0
+            temp.C11 = 0.0
+            temp.S11 = 0.0
+        return temp
+
+    def zeros_like(self):
+        """
+        Create a ``geocenter`` object using the dimensions of another
+        """
+        temp = geocenter()
+        # assign variables to temp
+        for key in ['C10', 'C11', 'S11', 'time', 'month']:
+            try:
+                val = getattr(self, key)
+                setattr(temp, key, np.zeros_like(val))
             except AttributeError:
                 pass
         return temp
@@ -1496,6 +1623,8 @@ class geocenter(object):
             temp.S11 = self.S11[self.__index__].copy()
         except IndexError as exc:
             raise StopIteration from exc
+        # copy attributes
+        temp.attributes = copy.deepcopy(self.attributes)
         # add to index
         self.__index__ += 1
         return temp

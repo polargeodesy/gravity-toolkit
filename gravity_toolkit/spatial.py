@@ -1941,6 +1941,8 @@ class spatial(object):
         # copy dimensions
         temp.lon = self.lon.copy()
         temp.lat = self.lat.copy()
+        # copy attributes
+        temp.attributes = copy.deepcopy(self.attributes)
         # add to index
         self.__index__ += 1
         return temp

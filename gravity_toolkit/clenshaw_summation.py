@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 clenshaw_summation.py
-Written by Tyler Sutterley (08/2026)
+Written by Tyler Sutterley (12/2026)
 Calculates the spatial field for a series of spherical harmonics for a
     sequence of ungridded points
 
@@ -49,6 +49,7 @@ REFERENCES:
         Bollettino di Geodesia e Scienze (1982)
 
 UPDATE HISTORY:
+    Updated 12/2026: use functions from the math module
     Updated 08/2026: simplify Clenshaw summation to reduce memory usage
     Updated 07/2026: use np.einsum for spherical harmonic summations
         use np.radians to convert from degrees to radians
@@ -70,7 +71,7 @@ UPDATE HISTORY:
 """
 
 import numpy as np
-from gravity_toolkit.gauss_weights import gauss_weights
+from gravity_toolkit.math import gauss_weights
 from gravity_toolkit.units import units
 
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 gen_disc_load.py
-Written by Tyler Sutterley (09/2026)
+Written by Tyler Sutterley (12/2026)
 Calculates gravitational spherical harmonic coefficients for a uniform disc load
 
 CALLING SEQUENCE:
@@ -55,6 +55,7 @@ REFERENCES:
         https://doi.org/10.1007/s00190-011-0522-7
 
 UPDATE HISTORY:
+    Updated 12/2026: use functions from the math module
     Updated 09/2026: allocate for and then fill output spherical harmonics
     Updated 07/2026: use np.einsum for spherical harmonic summations
         use np.radians to convert from degrees to radians
@@ -79,14 +80,21 @@ UPDATE HISTORY:
 """
 
 import numpy as np
-import gravity_toolkit.units
+from gravity_toolkit.math import legendre_polynomials, plm_holmes
+from gravity_toolkit.units import units
 import gravity_toolkit.harmonics
-from gravity_toolkit.associated_legendre import plm_holmes
-from gravity_toolkit.legendre_polynomials import legendre_polynomials
 
 
 def gen_disc_load(
-    data, lon, lat, area, LMAX=60, MMAX=None, UNITS=2, PLM=None, LOVE=None
+    data,
+    lon,
+    lat,
+    area,
+    LMAX=60,
+    MMAX=None,
+    UNITS=2,
+    PLM=None,
+    LOVE=None,
 ):
     r"""
     Calculates spherical harmonic coefficients for a uniform disc load
@@ -139,7 +147,7 @@ def gen_disc_load(
     th = np.radians(90.0 - lat)  # Colatitude in radians
 
     # Earth Parameters
-    factors = gravity_toolkit.units(lmax=LMAX)
+    factors = units(lmax=LMAX)
 
     # convert input area into cm^2 and then divide by area of a half sphere
     # alpha will be 1 - the ratio of the input area with the half sphere

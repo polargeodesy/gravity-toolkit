@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 combine_harmonics.py
-Written by Tyler Sutterley (08/2026)
+Written by Tyler Sutterley (12/2026)
 Converts a file from the spherical harmonic domain into the spatial domain
 
 CALLING SEQUENCE:
@@ -73,6 +73,7 @@ PROGRAM DEPENDENCIES:
     utilities.py: download and management utilities for files
 
 UPDATE HISTORY:
+    Updated 12/2026: use functions from the math module
     Updated 08/2026: use default file logger for valid and failed program runs
     Updated 10/2023: add date argument to specify if data is a time series
     Updated 05/2023: use pathlib to define and operate on paths
@@ -231,7 +232,7 @@ def combine_harmonics(
 
     # Gaussian smoothing
     if RAD != 0:
-        wt = 2.0 * np.pi * gravtk.gauss_weights(RAD, LMAX)
+        wt = 2.0 * np.pi * gravtk.math.gauss_weights(RAD, LMAX)
     else:
         wt = np.ones((LMAX + 1))
 
@@ -287,7 +288,7 @@ def combine_harmonics(
 
     # Computing plms for converting to spatial domain
     theta = np.radians(90.0 - grid.lat)
-    PLM, dPLM = gravtk.plm_holmes(LMAX, np.cos(theta))
+    PLM, dPLM = gravtk.math.plm_holmes(LMAX, np.cos(theta))
 
     # converting harmonics to truncated, smoothed coefficients in output units
     for t, Ylms in enumerate(input_Ylms):
