@@ -178,6 +178,7 @@ REFERENCES:
 UPDATE HISTORY:
     Updated 12/2026: use np.einsum to calculate I-matrix and degree 1 legendre
         moved solve functions from degree one scripts to math module
+        add method keyword argument to print_global function
     Updated 08/2026: use default file logger for valid and failed program runs
         moved seasonal land water degree-1 model to geocenter class
     Updated 07/2026: use np.einsum for spherical harmonic summations
@@ -1066,6 +1067,7 @@ def calc_degree_one(
             SLR_C20,
             SLR_21,
             GSM_Ylms.month,
+            method=f'inversion ({SOLVER})',
         )
         print_variables(fid1, 'single precision', 'fully normalized')
         # for each GRACE/GRACE-FO month
@@ -1385,7 +1387,7 @@ def print_harmonic(fid, kl):
 
 
 # PURPOSE: print global attributes to YAML header
-def print_global(fid, PROC, DREL, MODEL, AOD, GIA, SLR, S21, month):
+def print_global(fid, PROC, DREL, MODEL, AOD, GIA, SLR, S21, month, **kwargs):
     fid.write('  {0}:\n'.format('global_attributes'))
     MISSION = 'GRACE/GRACE-FO'
     title = '{0} Geocenter Coefficients {1} {2}'.format(MISSION, PROC, DREL)
@@ -1456,7 +1458,7 @@ def print_global(fid, PROC, DREL, MODEL, AOD, GIA, SLR, S21, month):
     fid.write('    {0:22}: {1}\n'.format('keywords_vocabulary', vocabulary))
     hist = '{0} Level-3 Data created at UC Irvine'.format(MISSION)
     fid.write('    {0:22}: {1}\n'.format('history', hist))
-    src = 'An inversion using {0} measurements and {1} ocean model outputs.'
+    src = '{0} measurements and {1} ocean model outputs.'
     if AOD:
         src += (
             '  Atmospheric and oceanic variation restored using the {2} '
@@ -1470,13 +1472,17 @@ def print_global(fid, PROC, DREL, MODEL, AOD, GIA, SLR, S21, month):
     # fid.write('    {0:22}: {1}\n'.format('instrument','ACC,KBR,GPS,SCA'))
     # vocabulary = 'NASA Global Change Master Directory instrument keywords'
     # fid.write('    {0:22}: {1}\n'.format('instrument_vocabulary',vocabulary))
+    # add any additional keyword arguments to the header
+    for key, val in kwargs.items():
+        fid.write('    {0:22}: {1}\n'.format(key, val))
+    # processing level
     fid.write('    {0:22}: {1:d}\n'.format('processing_level', 3))
+    # build acknowledgement section
     ack = []
     ack.append(
         (
-            'Work was supported by an appointment to the NASA Postdoctoral '
-            'Program at NASA Goddard Space Flight Center, administered by '
-            'Universities Space Research Association under contract with NASA'
+            'Work is supported by the NASA Science Mission Directorate '
+            'via the GRACE-FO Science Team'
         )
     )
     ack.append('GRACE is a joint mission of NASA (USA) and DLR (Germany)')
