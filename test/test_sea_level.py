@@ -36,7 +36,9 @@ def test_sea_level():
     # maximum spherical harmonic degree
     LMAX = 60
     # read harmonics from file
-    harmonics_file = filepath.joinpath('out.geoid.green_ice.0.5.2008.60.gz')
+    harmonics_file = gravtk.utilities.get_data_path(
+        ['data', 'out.geoid.green_ice.0.5.2008.60.gz']
+    )
     Ylms = gravtk.harmonics(lmax=LMAX, mmax=LMAX).from_ascii(
         harmonics_file, date=False, compression='gzip'
     )

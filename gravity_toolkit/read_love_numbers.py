@@ -56,6 +56,7 @@ REFERENCES:
         103(B12), 30205-30229, (1998)
 
 UPDATE HISTORY:
+    Updated 12/2026: fixed extrapolation case (was changing last degree)
     Updated 11/2026: can extract more data columns if provided in table
     Updated 08/2026: use upstream file logger for verbose output
     Updated 07/2026: add HTML representation of love_numbers class
@@ -219,7 +220,7 @@ def read_love_numbers(
     # if needing to linearly extrapolate Love/Shida numbers
     # NOTE: use caution if extrapolating far beyond the
     # maximum degree of the Love/Shida numbers dataset
-    for lint in range(l, LMAX + 1):
+    for lint in range(l + 1, LMAX + 1):
         # linearly extrapolate to maximum degree
         for n, col in mapping.items():
             love[n][lint] = 2.0 * love[n][lint - 1] - love[n][lint - 2]
