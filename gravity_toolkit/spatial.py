@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 spatial.py
-Written by Tyler Sutterley (08/2026)
+Written by Tyler Sutterley (12/2026)
 
 Data class for reading, writing and processing spatial data
 
@@ -20,6 +20,7 @@ PROGRAM DEPENDENCIES:
     time.py: utilities for calculating time operations
 
 UPDATE HISTORY:
+    Updated 12/2026: fixed inheritance of properties in from_file function
     Updated 08/2026: add file logger for reading and writing files
     Updated 07/2026: add dunder (magic) methods for mathematical operations
         add option to change the output format for ascii files
@@ -734,13 +735,13 @@ class spatial(object):
         # read from file
         if format == 'ascii':
             # ascii (.txt)
-            return spatial().from_ascii(filename, date=date, **kwargs)
+            return self.from_ascii(filename, date=date, **kwargs)
         elif format == 'netCDF4':
             # netcdf (.nc)
-            return spatial().from_netCDF4(filename, date=date, **kwargs)
+            return self.from_netCDF4(filename, date=date, **kwargs)
         elif format == 'HDF5':
             # HDF5 (.H5)
-            return spatial().from_HDF5(filename, date=date, **kwargs)
+            return self.from_HDF5(filename, date=date, **kwargs)
 
     def from_dict(self, d, **kwargs):
         """

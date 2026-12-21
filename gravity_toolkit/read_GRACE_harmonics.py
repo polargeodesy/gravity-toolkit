@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 read_GRACE_harmonics.py
-Written by Tyler Sutterley (08/2026)
+Written by Tyler Sutterley (12/2026)
 Contributions by Hugo Lecomte
 
 Reads GRACE files and extracts spherical harmonic data and drift rates (RL04)
@@ -42,6 +42,7 @@ PROGRAM DEPENDENCIES:
     time.py: utilities for calculating time operations
 
 UPDATE HISTORY:
+    Updated 12/2026: can default to using the degree set in the file headers
     Updated 08/2026: use python datetime to calculate start and end dates
     Updated 11/2024: check if the GRACE/GRACE-FO files are gfc format
     Updated 05/2023: use pathlib to define and operate on paths
@@ -195,27 +196,6 @@ def read_GRACE_harmonics(input_file, LMAX, **kwargs):
     SHM['start'] = 2400000.5 + MJD1
     SHM['end'] = 2400000.5 + MJD2
 
-    # set maximum spherical harmonic order
-    MMAX = kwargs.get('MMAX', None)
-    # only replace if None (allow MMAX to be zero, which is typically falsy)
-    if MMAX is None:
-        MMAX = np.copy(LMAX)
-    # output dimensions
-    SHM['l'] = np.arange(LMAX + 1)
-    SHM['m'] = np.arange(MMAX + 1)
-    # Spherical harmonic coefficient matrices to be filled from data file
-    SHM['clm'] = np.zeros((LMAX + 1, MMAX + 1))
-    SHM['slm'] = np.zeros((LMAX + 1, MMAX + 1))
-    # spherical harmonic uncalibrated standard deviations
-    SHM['eclm'] = np.zeros((LMAX + 1, MMAX + 1))
-    SHM['eslm'] = np.zeros((LMAX + 1, MMAX + 1))
-    if (DREL == 4) and (DSET == 'GSM'):
-        # clm and slm drift rates for RL04
-        drift_c = np.zeros((LMAX + 1, MMAX + 1))
-        drift_s = np.zeros((LMAX + 1, MMAX + 1))
-    # set default degree 0 harmonics for intercomparability between centers
-    SHM['clm'][0, 0] = 1.0
-
     # extract GRACE and GRACE-FO file headers
     # replace colons in header if within quotations
     head = [
@@ -237,12 +217,42 @@ def read_GRACE_harmonics(input_file, LMAX, **kwargs):
         header_regex = re.compile(r'(' + r'|'.join(header_parameters) + r')')
         header = [l.split(maxsplit=1) for l in head if header_regex.match(l)]
         SHM['header'] = {i[0]: i[1] for i in header}
+        # get maximum degree from header if not specified
+        default_max_degree = int(SHM['header']['max_degree'])
     elif ((N == 'GRAC') and (DREL >= 6)) or (N == 'GRFO'):
         # parse the YAML header for RL06 or GRACE-FO (specifying yaml loader)
         SHM.update(yaml.load('\n'.join(head), Loader=yaml.BaseLoader))
+        # get maximum degree from header if not specified
+        default_max_degree = int(SHM['header']['dimensions']['degree'])
     else:
         # save lines of the GRACE file header removing empty lines
         SHM['header'] = [l.rstrip() for l in head if l]
+        # assume a maximum degree of 60 if not specified
+        default_max_degree = 60
+
+    # set LMAX to default_max_degree if not specified
+    if LMAX is None:
+        LMAX = int(default_max_degree)
+    # set maximum spherical harmonic order
+    MMAX = kwargs.get('MMAX', None)
+    # only replace if None (allow MMAX to be zero, which is typically falsy)
+    if MMAX is None:
+        MMAX = np.copy(LMAX)
+    # output dimensions
+    SHM['l'] = np.arange(LMAX + 1)
+    SHM['m'] = np.arange(MMAX + 1)
+    # Spherical harmonic coefficient matrices to be filled from data file
+    SHM['clm'] = np.zeros((LMAX + 1, MMAX + 1))
+    SHM['slm'] = np.zeros((LMAX + 1, MMAX + 1))
+    # spherical harmonic uncalibrated standard deviations
+    SHM['eclm'] = np.zeros((LMAX + 1, MMAX + 1))
+    SHM['eslm'] = np.zeros((LMAX + 1, MMAX + 1))
+    if (DREL == 4) and (DSET == 'GSM'):
+        # clm and slm drift rates for RL04
+        drift_c = np.zeros((LMAX + 1, MMAX + 1))
+        drift_s = np.zeros((LMAX + 1, MMAX + 1))
+    # set default degree 0 harmonics for intercomparability between centers
+    SHM['clm'][0, 0] = 1.0
 
     # for each line in the GRACE/GRACE-FO file
     for line in file_contents:
