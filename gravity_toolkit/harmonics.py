@@ -28,6 +28,8 @@ UPDATE HISTORY:
     Updated 12/2026: fixed reified functions to be properties again
         add functions for stacked column arrays of cosine and sine harmonics
         convert zeros function to be a classmethod
+        fixed inheritance of class properties in from_file function
+        fixed using truncation with the from_ascii and from_SHM readers
     Updated 08/2026: add file logger for reading and writing files
     Updated 07/2026: add dunder (magic) methods for mathematical operations
         add HTML representation of harmonics class
@@ -275,15 +277,20 @@ class harmonics(object):
         regex_pattern = r'[-+]?(?:(?:\d*\.\d+)|(?:\d+\.?))(?:[EeD][+-]?\d+)?'
         rx = re.compile(regex_pattern, re.VERBOSE)
         # find maximum degree and order of harmonics
-        self.lmax = 0
-        self.mmax = 0
+        lmax = 0
+        mmax = 0
         # for each line in the file
         for line in file_contents:
             l1, m1, clm1, slm1, *aux = rx.findall(line)
             # convert line degree and order to integers
             l1, m1 = np.array([l1, m1], dtype=np.int64)
-            self.lmax = np.copy(l1) if (l1 > self.lmax) else self.lmax
-            self.mmax = np.copy(m1) if (m1 > self.mmax) else self.mmax
+            lmax = np.copy(l1) if (l1 > lmax) else lmax
+            mmax = np.copy(m1) if (m1 > mmax) else mmax
+        # update lmax and mmax
+        if self.lmax is None:
+            self.lmax = lmax
+        if self.mmax is None:
+            self.mmax = np.minimum(self.lmax, mmax)
         # output spherical harmonics data
         self.clm = np.zeros((self.lmax + 1, self.mmax + 1))
         self.slm = np.zeros((self.lmax + 1, self.mmax + 1))
@@ -299,6 +306,9 @@ class harmonics(object):
             l1, m1, clm1, slm1, *aux = rx.findall(line)
             # convert line degree and order to integers
             ll, mm = np.array([l1, m1], dtype=np.int64)
+            # skip lines with degree or order exceeding the maximum
+            if ll > self.lmax or mm > self.mmax:
+                continue
             # convert fortran exponentials if applicable
             self.clm[ll, mm] = np.float64(clm1.replace('D', 'E'))
             self.slm[ll, mm] = np.float64(slm1.replace('D', 'E'))
@@ -576,11 +586,16 @@ class harmonics(object):
         self.case_insensitive_filename(filename)
         # set default keyword arguments
         kwargs.setdefault('verbose', False)
+        kwargs.setdefault('MMAX', self.mmax)
         # read data from SHM file
         Ylms = read_GRACE_harmonics(self.filename, self.lmax, **kwargs)
         # Output file information
         self.logger.info(self.filename)
         self.logger.info(list(Ylms.keys()))
+        # check shape and update dimensions
+        LMp1, MMp1, *_ = np.shape(Ylms['clm'])
+        self.lmax = LMp1 - 1
+        self.mmax = MMp1 - 1
         # copy variables for gravity model
         self.clm = Ylms['clm'].copy()
         self.slm = Ylms['slm'].copy()
@@ -734,19 +749,19 @@ class harmonics(object):
         # read from file
         if format == 'ascii':
             # ascii (.txt)
-            return harmonics().from_ascii(filename, date=date, **kwargs)
+            return self.from_ascii(filename, date=date, **kwargs)
         elif format == 'netCDF4':
             # netcdf (.nc)
-            return harmonics().from_netCDF4(filename, date=date, **kwargs)
+            return self.from_netCDF4(filename, date=date, **kwargs)
         elif format == 'HDF5':
             # HDF5 (.H5)
-            return harmonics().from_HDF5(filename, date=date, **kwargs)
+            return self.from_HDF5(filename, date=date, **kwargs)
         elif format == 'gfc':
             # ICGEM gravity model (.gfc)
-            return harmonics().from_gfc(filename, **kwargs)
+            return self.from_gfc(filename, **kwargs)
         elif format == 'SHM':
             # spherical harmonic model
-            return harmonics().from_SHM(filename, self.lmax, **kwargs)
+            return self.from_SHM(filename, **kwargs)
 
     def from_dict(self, d, **kwargs):
         """

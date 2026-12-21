@@ -129,10 +129,68 @@ The GRACE/GRACE-FO coefficients are impacted by random spherical harmonic errors
 that increase as a function of spherical harmonic degree :cite:p:`Wahr:1998hy,Swenson:2002hs`.
 The truncation of the spherical harmonics series also results
 in spurious ringing artifacts from Gibbs phenomenon.
-The impact of these errors can be reduced using Gaussian averaging functions
-as described in :cite:p:`Jekeli:1981vj,Swenson:2002hs`.
-GRACE/GRACE-FO coefficients are also impacted by correlated north/south "striping" errors,
-which can be spectrally filtered following :cite:t:`Swenson:2006hu`.
+GRACE/GRACE-FO coefficients are also impacted by correlated north/south "striping" errors due to the near-polar orbits and along-track sensitivity of the satellites :cite:p:`Swenson:2006hu`.
+
+Gaussian Smoothing
+------------------
+
+The impact of random errors and truncation can be reduced using a Gaussian averaging function :cite:p:`Jekeli:1981vj,Wahr:1998hy`.
+The averaging function, :math:`W(\psi)`, depends only on the angular distance, :math:`\psi`, from the center of the averaging region:
+
+.. math::
+    :label: 7
+
+    W(\psi) = \frac{b}{2\pi}\frac{\exp\left[-b(1-\cos\psi)\right]}{1-e^{-2b}}
+
+where :math:`b = \ln(2)/(1 - \cos(r/a))` and :math:`r` is the smoothing radius.
+The smoothing radius is the distance at which :math:`W(\psi)` drops to half of its value at :math:`\psi=0`.
+As the averaging function is isotropic, smoothing is equivalent to multiplying each coefficient by a weight that depends only on spherical harmonic degree :cite:p:`Wahr:1998hy`:
+
+.. math::
+    :label: 8
+
+    \left\{\begin{matrix}\Delta \bar{C}_{lm}\\\Delta \bar{S}_{lm}\end{matrix}\right\} =
+    2\pi W_l\left\{\begin{matrix}\Delta C_{lm}\\\Delta S_{lm}\end{matrix}\right\}
+
+The Legendre coefficients of the averaging function, :math:`W_l`, can be calculated with the recursion relation from :cite:t:`Jekeli:1981vj`:
+
+.. math::
+    :label: 9
+
+    W_0 &= \frac{1}{2\pi}\\
+    W_1 &= \frac{1}{2\pi}\left[\frac{1+e^{-2b}}{1-e^{-2b}} - \frac{1}{b}\right]\\
+    W_{l+1} &= -\frac{2l+1}{b}W_l + W_{l-1}
+
+
+.. plot:: ./background/gaussian-weights.py
+    :show-source-link: False
+    :align: center
+
+    Normalized Gaussian weights as a function of spherical harmonic degree (a)
+    and the spatial averaging function as a function of distance (b)
+
+Larger smoothing radii suppress more of the high-degree noise, but also reduce the amplitude of the signal and spread it over a wider area :cite:p:`Swenson:2002hs`.
+
+.. plot:: ./background/gaussian-smoothing.py
+    :show-source-link: False
+    :align: center
+
+    Greenland ice mass change with different Gaussian smoothing radii
+
+Destriping
+----------
+
+The striping errors are correlated within spherical harmonic coefficients of a particular order :cite:p:`Swenson:2006hu`.
+For a given order :math:`m`, the coefficients of even degree are correlated with each other,
+and the coefficients of odd degree are correlated with each other.
+These correlated errors can be estimated and removed by fitting a smoothing polynomial across degree, separately for the even and odd degree coefficients of each order :cite:p:`Swenson:2006hu`.
+
+:py:func:`gravity_toolkit.destripe_harmonics` fits a quadratic polynomial within a moving window of coefficients of the same parity.
+The width of the window decreases with spherical harmonic order following :cite:t:`Swenson:2006hu`.
+
+.. important::
+
+    Destriping removes geophysical signal along with the correlated errors, and the impact of filtering on the recovered signal needs to be considered!
 
 .. |beta|    unicode:: U+03B2 .. GREEK SMALL LETTER BETA
 

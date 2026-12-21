@@ -1,3 +1,5 @@
+.. _geocenter:
+
 ====================
 Geocenter Variations
 ====================
