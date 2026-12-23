@@ -69,6 +69,9 @@ COMMAND LINE OPTIONS:
         gelsd: singular value decomposition (SVD) with divide and conquer method
     --fingerprint: Redistribute land-water flux using sea level fingerprints
     -e X, --expansion X: Spherical harmonic expansion for sea level fingerprints
+    --slf-iterations X: Maximum number of iterations for the sea level equation
+    --slf-tolerance X: Convergence tolerance for the sea level equation
+        set to 0 to always use the maximum number of iterations
     --mask X: Land-sea mask for calculating ocean mass and land water flux
     --log: Output log of files created for each job
     -p, --plot: Create output plots for components and iterations
@@ -122,6 +125,7 @@ REFERENCES:
 UPDATE HISTORY:
     Updated 12/2026: use np.einsum to calculate I-matrix and degree 1 legendre
         moved solve functions from degree one scripts to math module
+        add options for sea level equation iterations and tolerance
     Updated 07/2026: use np.einsum for spherical harmonic summations
         use np.radians to convert from degrees to radians
     Updated 01/2025: fixed deprecated tick label resizing
@@ -207,6 +211,8 @@ def model_degree_one(
     SOLVER=None,
     FINGERPRINT=False,
     EXPANSION=None,
+    SLF_ITERATIONS=3,
+    SLF_TOLERANCE=1e-4,
     LANDMASK=None,
     PLOT=False,
     MODE=0o775,
@@ -452,7 +458,7 @@ def model_degree_one(
                     LOVE=LOVE,
                 )
                 # 2) calculate sea level fingerprints of land mass at time t
-                # use maximum of 3 iterations for computational efficiency
+                # use a maximum number of iterations for computational efficiency
                 sea_level = gravtk.sea_level_equation(
                     land_Ylms.clm,
                     land_Ylms.slm,
@@ -463,7 +469,8 @@ def model_degree_one(
                     LOVE=LOVE,
                     BODY_TIDE_LOVE=0,
                     FLUID_LOVE=0,
-                    ITERATIONS=3,
+                    ITERATIONS=SLF_ITERATIONS,
+                    TOLERANCE=SLF_TOLERANCE,
                     POLAR=True,
                     PLM=PLM,
                     FILL_VALUE=0,
@@ -832,6 +839,19 @@ def arguments():
         default=240,
         help='Spherical harmonic expansion for sea level fingerprints',
     )
+    # maximum iterations and convergence tolerance for sea level equation
+    parser.add_argument(
+        '--slf-iterations',
+        type=int,
+        default=3,
+        help='Maximum number of iterations for the sea level equation',
+    )
+    parser.add_argument(
+        '--slf-tolerance',
+        type=float,
+        default=1e-4,
+        help='Convergence tolerance for the sea level equation',
+    )
     # land-sea mask for calculating ocean mass and land water flux
     land_mask_file = gravtk.utilities.get_data_path(
         ['data', 'land_fcn_300km.nc']
@@ -911,6 +931,8 @@ def main():
             SOLVER=args.solver,
             FINGERPRINT=args.fingerprint,
             EXPANSION=args.expansion,
+            SLF_ITERATIONS=args.slf_iterations,
+            SLF_TOLERANCE=args.slf_tolerance,
             LANDMASK=args.mask,
             PLOT=args.plot,
             MODE=args.mode,

@@ -91,6 +91,7 @@ REFERENCES:
 UPDATE HISTORY:
     Updated 12/2026: use Legendre polynomials for spherical harmonic synthesis
         replacing the Clenshaw summation to improve computational speed
+        add a tolerance argument for setting the level needed to converge
     Updated 08/2026: use upstream file logger for verbose output
         simplify Clenshaw summation to reduce memory usage
     Updated 07/2026: use np.einsum for spherical harmonic summations
@@ -150,6 +151,7 @@ def sea_level_equation(
     ITERATIONS=6,
     PLM=None,
     FILL_VALUE=0,
+    TOLERANCE=1e-4,
     **kwargs,
 ):
     r"""
@@ -199,6 +201,12 @@ def sea_level_equation(
         Legendre polynomials
     FILL_VALUE: float, default 0
         Invalid value used over land points
+    TOLERANCE: float, default 1e-4
+        Convergence tolerance that stops iterations if met
+
+        Defaults to the values from :cite:t:`Milne:1998dc`
+
+        Set to 0 to disable the convergence check
 
     Returns
     -------
@@ -351,8 +359,7 @@ def sea_level_equation(
     # use maximum eps values from Mitrovica and Peltier (1991)
     # Milne and Mitrovica (1998) doi:10.1046/j.1365-246X.1998.1331455.x
     eps = np.inf
-    eps_max = 1e-4
-    while (eps > eps_max) and (n_iter <= ITERATIONS):
+    while (eps > TOLERANCE) and (n_iter <= ITERATIONS):
         # zero out the sea level field for this iteration
         sea_level[:, :] = 0.0
         # calculate combined spherical harmonics for summation

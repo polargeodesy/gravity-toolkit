@@ -32,6 +32,7 @@ COMMAND LINE OPTIONS:
     --polar-feedback: Include polar feedback
     --reference X: Reference frame for load love numbers
     -I X, --iterations X: maximum number of iterations for the solver
+    -T X, --tolerance X: convergence tolerance
     -F X, --format X: Input and output data format
         ascii
         netCDF4
@@ -77,6 +78,7 @@ REFERENCES:
 
 UPDATE HISTORY:
     Updated 12/2026: use functions from the math module
+        add a tolerance argument for setting the level needed to converge
     Updated 08/2026: use default file logger for valid and failed program runs
     Updated 06/2025: added options to run from input spatial fields
         added attributes for lineage to track input files
@@ -159,6 +161,7 @@ def run_sea_level_equation(
     DENSITY=1.0,
     REFERENCE=None,
     ITERATIONS=0,
+    TOLERANCE=1e-4,
     POLAR=False,
     DATAFORM=None,
     INPUT_TYPE=None,
@@ -179,6 +182,7 @@ def run_sea_level_equation(
     attributes['title'] = 'Sea_Level_Fingerprint'
     attributes['max_degree'] = LMAX
     attributes['iterations'] = ITERATIONS
+    attributes['tolerance'] = TOLERANCE
 
     # Land-Sea Mask with Antarctica from Rignot (2017) and Greenland from GEUS
     # 0=Ocean, 1=Land, 2=Lake, 3=Small Island, 4=Ice Shelf
@@ -313,6 +317,7 @@ def run_sea_level_equation(
             POLAR=POLAR,
             PLM=PLM,
             ITERATIONS=ITERATIONS,
+            TOLERANCE=TOLERANCE,
             FILL_VALUE=0,
         ).T
         sea_level.mask[:, :, i] = sea_level.data[:, :, i] == 0
@@ -444,6 +449,14 @@ def arguments():
         default=6,
         help='Maximum number of iterations',
     )
+    # convergence tolerance
+    parser.add_argument(
+        '--tolerance',
+        '-t',
+        type=float,
+        default=1e-4,
+        help='Convergence tolerance',
+    )
     # option for polar feedback
     parser.add_argument(
         '--polar-feedback',
@@ -557,6 +570,7 @@ def main():
             DENSITY=args.density,
             REFERENCE=args.reference,
             ITERATIONS=args.iterations,
+            TOLERANCE=args.tolerance,
             POLAR=args.polar_feedback,
             DATAFORM=args.format,
             INPUT_TYPE=args.input_type,
