@@ -441,20 +441,18 @@ def C20(SLR_file, AOD=True, HEADER=True):
         # these GRACE months use half of a prior month in their solution
         # this will find these months (marked above with slr_flag)
         for t in range(n_uniq):
-            count = np.count_nonzero(mon == dinput['month'][t])
-            # there is only one solution for the month
-            if count == 1:
-                i = np.nonzero(mon == dinput['month'][t])
-                dinput['time'][t] = date_conv[i]
-                dinput['data'][t] = C20_input[i]
-                dinput['error'][t] = eC20_input[i]
-            # there is a special solution for the month
-            # will the solution flagged with slr_flag
-            elif count == 2:
-                i = np.nonzero((mon == dinput['month'][t]) & slr_flag)
-                dinput['time'][t] = date_conv[i]
-                dinput['data'][t] = C20_input[i]
-                dinput['error'][t] = eC20_input[i]
+            matches = mon == dinput['month'][t]
+            count = np.count_nonzero(matches)
+            if count == 2:
+                # use the flagged replacement for overlapping solutions
+                matches &= slr_flag
+            elif count != 1:
+                continue
+            # use a scalar index for the single selected solution
+            i = np.flatnonzero(matches).item()
+            dinput['time'][t] = date_conv[i]
+            dinput['data'][t] = C20_input[i]
+            dinput['error'][t] = eC20_input[i]
 
     # The 'Special Months' (Nov 2011, Dec 2011 and April 2012) with
     # Accelerometer shutoffs make the relation between month number
